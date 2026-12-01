@@ -65,10 +65,10 @@ credentials and delivery-worker protocols are not public API fields.
 ## Sign in as a bot
 
 [`AuthService.SignInBot`](/schema/reference/methods/auth/sign-in-bot), defined in
-`tinkle/v1/auth.proto`, stages a key for an existing bot. It does not create a bot,
-use SMS, or sign in as the human owner. This flow uses the shared `tinkle.v1` API
-without calling the external Bot API. See [Direct bots and updates](/schema/direct-bots-and-updates)
-for what the runtime can do after sign-in.
+`tinkle/v1/auth.proto`, verifies an existing bot's token and stages a key for that
+bot's session. The token identifies the bot for enrollment, not its human owner.
+See [Direct bots and updates](/schema/direct-bots-and-updates) for the methods and
+incoming text DM recovery available after activation and Returning authentication.
 
 | Message | Field | Type | Tag | Required | Description |
 | --- | --- | --- | --- | --- | --- |

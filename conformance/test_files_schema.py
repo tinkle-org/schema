@@ -543,13 +543,6 @@ class FilesSchemaTests(BufSchemaTestCase):
             "EditMessageRequest": ("media", "MediaSource"),
             "EditChatPhotoRequest": ("photo", "ChatPhotoSource"),
             "EditPhotoRequest": ("photo", "ChatPhotoSource"),
-            "SendPhotoRequest": ("photo_source", "PhotoSource"),
-            "SendDocumentRequest": ("document_source", "DocumentSource"),
-            "SendVideoRequest": ("video_source", "VideoSource"),
-            "SendAudioRequest": ("audio_source", "AudioSource"),
-            "SendVoiceRequest": ("voice_source", "VoiceSource"),
-            "SendStickerRequest": ("sticker_source", "StickerSource"),
-            "EditMessageMediaRequest": ("source", "MediaSource"),
         }
         for message_name, (field_name, type_name) in expected_type.items():
             descriptor = self.descriptor(message_name)
@@ -557,39 +550,10 @@ class FilesSchemaTests(BufSchemaTestCase):
             self.assertEqual(".tinkle.v1." + type_name,
                              field.get("typeName", ""), message_name)
 
-    def test_bot_media_source_and_alternatives(self):
-        self.assert_fields("BotMediaSource", [
-            ("type", 1, "STRING", "", False, False),
-            ("media", 2, "INT64", "", False, False),
-            ("caption", 3, "STRING", "", False, True),
-            ("parse_mode", 4, "STRING", "", False, True),
-        ], "tinkle/v1/bot_api.proto")
-        # Scalars and typed sources remain mutually exclusive. Tags follow
-        # declaration order through the oneof and then the caption fields.
-        self.assert_fields("SendPhotoRequest", [
-            ("chat_id", 1, "INT64", "", False, False),
-            ("photo", 2, "INT64", "", False, False),
-            ("photo_source", 3, "MESSAGE", "PhotoSource", False, False),
-            ("caption", 4, "STRING", "", False, True),
-            ("parse_mode", 5, "STRING", "", False, True),
-            ("reply_to_message_id", 6, "INT64", "", False, True),
-            ("reply_markup", 7, "MESSAGE", "InlineKeyboardMarkup",
-             False, True),
-            ("disable_notification", 8, "BOOL", "", False, True),
-        ], "tinkle/v1/bot_api.proto")
-        self.assert_oneof("SendPhotoRequest", "photo_form",
-                          ["photo", "photo_source"], "tinkle/v1/bot_api.proto")
-        descriptor = self.descriptor("EditMessageMediaRequest")
-        types = {f["name"]: f.get("typeName", "") for f in descriptor["field"]}
-        self.assertEqual(".tinkle.v1.BotMediaSource", types["media"])
-        self.assertEqual(".tinkle.v1.MediaSource", types["source"])
-        self.assert_oneof("EditMessageMediaRequest", "media_form",
-                          ["media", "source"], "tinkle/v1/bot_api.proto")
-
     def test_source_union_has_no_legacy_input_members(self):
         # The union carries content sources, not result objects.
         # Lookups use the fully qualified keys of the declaration index.
-        for name in ("InputPhoto", "InputDocument", "MediaInput", "InputMedia"):
+        for name in ("InputPhoto", "InputDocument", "MediaInput"):
             self.assertNotIn("tinkle.v1." + name, self.declarations["message"],
                              name)
 
@@ -866,12 +830,6 @@ class FilesSchemaTests(BufSchemaTestCase):
             ("MediaAttribute", {"image": {"width": 1},
                                 "sticker": {"emoji": "x"}}),
             ("ChatPhotoSource", {"fileId": "5", "empty": False}),
-            ("SendPhotoRequest", {"chatId": 1, "photo": "5",
-                                  "photoSource": {"fileId": "6"}}),
-            ("EditMessageMediaRequest", {"chatId": 1, "messageId": 2,
-                                         "media": {"type": "photo",
-                                                   "media": "5"},
-                                         "source": {"photo": {"fileId": "6"}}}),
         ):
             self.assertNotEqual(
                 0, self.convert(fixture, message_type, check=False).returncode,

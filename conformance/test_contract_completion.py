@@ -4,6 +4,7 @@ import json
 import unittest
 
 import test_files_schema as files
+from bot_management_contract import project_bot_management
 from test_thumbnail_schema import THUMBNAILS
 from update_contract import DIRECT_BOT_METHOD_ADDITIONS, RETIRED_CONNECTIVITY_NAME, RETIRED_PRESENCE_TYPES
 
@@ -33,20 +34,12 @@ FIELD_NAMES = {
 class ContractCompletionTests(files.BufSchemaTestCase):
     """Check the complete rename surface and observable policy additions."""
 
-    def test_bot_contract_comments_are_self_contained(self):
-        """Describe bot operations directly with independent public terminology."""
-        text = (files.REPO_ROOT / "tinkle/v1/bots.proto").read_text()
-        for title in ("Bot Commands", "Menu Button", "Default Admin Scopes", "Bot Info & Profile",
-                      "Username Management", "Messaging Permissions", "Custom Requests"):
-            self.assertIn("  // " + title + "\n", text)
-        self.assertIn("  // One-way grant; no revocation RPC exists.\n", text)
-
     def test_exact_renames_preserve_field_types_and_presence(self):
         """Compare owned renames/retirements, allowing the intentional global tag reset."""
-        baseline = json.loads(files.run_buf(
+        baseline = project_bot_management(json.loads(files.run_buf(
             "build", ".git#branch=origin/main", "--exclude-source-info",
             "--as-file-descriptor-set", "-o", "-#format=json",
-        ).stdout)
+        ).stdout))
         types = {old + suffix: new + suffix for old, new in RPC_NAMES.items()
                  for suffix in ("Request", "Response")}
         types["SingleMediaSource"] = "AlbumItem"

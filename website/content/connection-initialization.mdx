@@ -16,10 +16,9 @@ serialized response of that method.
 separately reports application-endpoint liveness on an initialized, ACTIVE
 authenticated channel. It does not initialize metadata or authenticate a caller.
 
-This page describes the transport-independent contract. Runtime bindings and
-Chorus adapters for it are not implemented in this repository. Publishing the
-schema or generating an SDK does not establish runtime support; binding scope
-and implementation status belong in the implementation repositories.
+This page describes the transport-independent contract. Check the runtime
+binding's scope and your deployment's support before relying on these methods.
+Publishing the schema or generating an SDK does not establish runtime support.
 
 ## First call and lifecycle
 
@@ -82,9 +81,9 @@ wrapped. Follow [Device Enrollment](/schema/device-enrollment#sign-in-as-a-bot)
 to store and activate the key and establish a fresh Returning connection.
 Initialize that connection before making authorized bot calls.
 
-The runtime uses the shared `tinkle.v1` methods, not the external Bot API. See
-[Direct bots and updates](/schema/direct-bots-and-updates) for bot capabilities
-and update handling.
+See [Direct bots and updates](/schema/direct-bots-and-updates) for the shared
+`tinkle.v1` methods available to the bot and how to negotiate incoming text DM
+recovery.
 
 ### Persistent and request-scoped bindings
 

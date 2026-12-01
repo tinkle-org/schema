@@ -183,6 +183,7 @@ Hand-written pages live in `website/content/` (`index.mdx`,
 `introduction.mdx`, [Connection Initialization](website/content/connection-initialization.mdx),
 [Device Enrollment](website/content/device-enrollment.mdx),
 [Applying updates](website/content/applying-updates.mdx),
+[Direct bots and updates](website/content/direct-bots-and-updates.mdx),
 [Daily and Posts](website/content/daily-and-posts.mdx),
 [Direct calls](website/content/direct-calls.mdx),
 [Group calls](website/content/group-calls.mdx), and `file-transfers.mdx`)
@@ -256,8 +257,8 @@ current authorization runs before every effect. Runtime bindings own scheduling
 and deadlines independently of transport-core heartbeats. The
 [connection-initialization guide](website/content/connection-initialization.mdx)
 covers validation, authorization, snapshot replacement, binding scope, and liveness.
-This is the schema contract; runtime bindings and Chorus adapters are not
-implemented here, and schema publication does not imply runtime support.
+Check your deployment and runtime binding for support; schema publication alone
+does not establish it.
 
 [`files.proto`](tinkle/v1/files.proto) defines `FilesService`: resumable upload
 sessions (`BeginUpload`, `UploadPart`), authoritative snapshot-based status
@@ -345,10 +346,11 @@ checkpoint. See [Applying updates](website/content/applying-updates.mdx) for
 baseline, replay, and reset handling. Domain reads still provide authoritative
 state, and private keyed recovery still resolves missed command outcomes.
 
-[Direct bots and updates](website/content/direct-bots-and-updates.mdx) describes
-separately negotiated incoming text DM recovery and durable bot-work confirmation.
-Its checkpoints are independent of `UpdatesService`. The public schema defines
-the RPC contract; it does not establish server availability or client binding support.
+[`BotsService`](tinkle/v1/bots.proto) defines bot settings, owner-only management,
+and human recipient consent. [Direct bots and updates](website/content/direct-bots-and-updates.mdx)
+lists the shared RPCs available to direct bots and describes negotiated incoming
+text DM recovery and durable bot-work confirmation. Its checkpoints are independent
+of `UpdatesService`. Check deployment and client binding support before relying on it.
 
 For message state reconciliation independent of either catch-up path,
 [`messages.proto`](tinkle/v1/messages.proto) defines `GetMessages` batch fetch by

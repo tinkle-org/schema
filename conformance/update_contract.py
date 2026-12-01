@@ -17,7 +17,7 @@ USER_PRESENCE_OWNERS = {"tinkle.v1.User.UserData", "tinkle.v1.GetUserCompleteRes
 # Added unary methods and their exact placement in existing services.
 DIRECT_BOT_METHOD_ADDITIONS = {
     "AuthService": [("SignInBot", "SignIn")],
-    "BotsService": [("GetBotSessions", "GetOwnedBots"), ("RevokeBotSession", "GetBotSessions")],
+    "BotsService": [("GetBotSessions", "ListOwnedBots"), ("RevokeBotSession", "GetBotSessions")],
 }
 
 
@@ -64,9 +64,9 @@ MOVES = {
         "account_types": "NotificationSetting",
         "account_updates": "SessionChanged ProfilePhotoUpdateChanged ProfilePhotoRepresentationChanged",
     },
-    "bots": {"bot_types": "BotCommandScope BotCommandScopeDefault BotCommandScopeAllPrivateChats "
-                         "BotCommandScopeAllGroupChats BotCommandScopeAllChatAdministrators "
-                         "BotCommandScopeChat BotCommandScopeChatParticipant"},
+    "bots": {"bot_types": "BotCommandScope BotCommandScopeFallback BotCommandScopeDirectChats "
+                          "BotCommandScopeGroupChats BotCommandScopeChatAdministrators "
+                          "BotCommandScopeChat BotCommandScopeChatParticipant"},
     "stickers": {"sticker_updates": "AssetChangeChanged StickerAssetRepresentationChanged",
                  "sticker_types": "PackKind"},
     "channels": {"chat_updates": "ChannelPhotoUpdateChanged"},
@@ -97,8 +97,8 @@ UpdateNotificationSetting ResetNotificationSettings SetPrivacy UpdateProfile Upd
 ChangePhoneNumber SetContentSetting RevokeSession RevokeSessions ConfirmSession SetProfilePhoto
 CancelProfilePhotoUpdate SelectProfilePhoto DeleteProfilePhoto
 ImportContacts AddContact DeleteContacts DeleteByPhones ResetSaved Block Unblock
-SetCommands ResetCommands SetMenuButton SetGroupDefaultAdminScopes SetBroadcastDefaultAdminScopes
-SetInfo ToggleUsername ReorderUsernames AllowSendMessage EditUserInfo
+SetCommands ClearCommands SetLaunchTarget SetRequestedGroupScopes SetRequestedBroadcastScopes
+UpdateBotProfile SetUsernameActive SetUsernameOrder AllowMessagesFrom EditUserInfo
 InstallPack UninstallPack ReorderPacks SaveRecentSticker ClearRecentStickers ToggleFavoriteSticker
 CreateStickerAsset UpdateStickerAsset CancelAssetChange DeleteStickerAsset CreatePack UpdatePack
 DeletePack AddPackAsset RemovePackAsset ReorderPackAssets PublishPack UnpublishPack
@@ -147,16 +147,11 @@ NEW_SERVICE_METHODS = {
 UPDATE_RESPONSES.update(method + "Response" for method in (
     "CreateInvoice", "ClaimStoreCheckout", "SubmitPayment", "CreateRefund", "VerifyStorePurchase", "ApplyBoosts"))
 
-# These commands exist but their public replies do not carry updates. In particular,
-# BotApiService.SendMessage is a different handler from MessagesService.SendMessage.
+# These commands exist but their public replies do not carry updates.
 COMMANDS_WITHOUT_UPDATES = {
     "AccountService": "RegisterPush UnregisterPush DeleteAccount SendChangePhoneCode Logout",
     "AuthService": "SendCode SignIn SignInBot ResumeEnrollment ActivateEnrollment RotateEnrollment",
-    "BotApiService": "SendMessage SendPhoto SendDocument SendVideo SendAudio SendVoice SendSticker "
-                     "SendLocation SendContact ForwardMessage CopyMessage EditMessageText EditMessageCaption "
-                     "EditMessageMedia EditMessageReplyMarkup DeleteMessage BanChatParticipant UnbanChatParticipant "
-                     "RestrictChatParticipant PromoteChatParticipant LeaveChat SetWebhook DeleteWebhook AnswerCallbackQuery",
-    "BotsService": "RevokeBotSession SendCustomRequest AnswerWebhookQuery",
+    "BotsService": "RevokeBotSession",
     "CallsService": "AcknowledgeIncomingCall SendCallSignal AcknowledgeCallSignals " + PRIVATE_COMMANDS,
     "ConnectionService": "InitConnect KeepAlive",
     "FilesService": "BeginUpload UploadPart CompleteUpload AbortUpload DownloadPart",
@@ -182,7 +177,7 @@ CASE_LEAVES = [
     ("chat", "ChatPhotoRepresentationChanged"),
     ("account", "ProfilePhotoRepresentationChanged"),
     ("sticker", "StickerAssetRepresentationChanged"),
-    ("bot", "BotCommandsChanged BotMenuChanged BotChanged BotPermissionsChanged"),
+    ("bot", "BotCommandsChanged BotLaunchTargetChanged BotChanged BotPermissionsChanged"),
     ("chat", "TypingChanged"),
     ("chat", "RoomOnlineCountChanged"),
     ("application", "ConfigurationChanged WorkforceUserInfoChanged ReconciliationRequired"),

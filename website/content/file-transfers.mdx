@@ -8,9 +8,8 @@ description: The tinkle.v1 file-transfer contract — resumable upload sessions,
 `tinkle.v1` keeps file transfer independent of messaging.
 [`FilesService`](/schema/reference/services/files) owns resumable upload
 sessions, authoritative upload status, atomic completion, and byte-range
-downloads. Every other service — messaging, profiles, stickers, bots —
-references completed files by their canonical `file_id`, so one upload can
-back many attachments across services.
+downloads. Messaging, profiles, and stickers reference completed files by their
+canonical `file_id`, so one upload can back many attachments across services.
 
 ## Upload lifecycle
 
@@ -352,8 +351,8 @@ submission call. `SendMedia`, `SendAlbum`, `EditChatPhoto`, channel `EditPhoto`,
 `SetProfilePhoto` and `CreateStickerAsset`/`UpdateStickerAsset` can return durable
 private pending image/video validation directly. Physical validation profile
 versions remain `1`. No audio/voice asynchronous worker is implied. Scheduled
-sends, message edits and bot actions validate before their existing acceptance;
-they do not use these pending lifecycles and still use optional thumbnails.
+sends and message edits validate before acceptance; they do not use these
+pending lifecycles and still use optional thumbnails.
 
 | Owner | Original mutation identity | Response snapshot | Query / cancellation |
 | --- | --- | --- | --- |
