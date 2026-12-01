@@ -18,6 +18,7 @@ service UsersService {
   // GetUsers retrieves data for multiple users in a single request.
   // Returns User (oneof Empty/UserData) for each requested user ID.
   // Non-existent or unavailable users return Empty variant with ID only.
+  // Active users may include current presence under the caller's visibility rules.
   // Use this read to refresh a user projection after a change hint; the
   // hint does not entitle its recipient to any profile field.
   // Maximum batch size: 100 users.
@@ -26,6 +27,7 @@ service UsersService {
   // GetUserComplete retrieves comprehensive data for a single user.
   // Returns NOT_FOUND if user does not exist.
   // Returns full UserComplete structure (no Empty variant).
+  // Presence follows the same viewer visibility rules as GetUsers.
   rpc GetUserComplete(GetUserCompleteRequest) returns (GetUserCompleteResponse);
 }
 
@@ -101,4 +103,8 @@ message GetUserCompleteResponse {
 
   // Account deleted marker
   optional bool deleted = 12;
+
+  // Viewer-filtered presence snapshot. If absent, presence is unavailable or
+  // withheld; absence is not evidence that the user is offline.
+  UserPresence presence = 13;
 }

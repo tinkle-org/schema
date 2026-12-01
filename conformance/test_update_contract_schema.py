@@ -7,8 +7,11 @@ import unittest
 import test_files_schema as files
 from test_updates_schema import declarations
 from update_contract import (BASELINE, CALL_METHODS, CASE_FILES, COMMANDS_WITHOUT_UPDATES,
-                             NEW_SERVICE_METHODS, PRE_CALL_BASELINE, SOCIAL_METHODS, UPDATE_FILE,
-                             UPDATE_RESPONSES, current_filename)
+                             DIRECT_MESSAGE_RECOVERY_FILE, NEW_SERVICE_METHODS, PRE_CALL_BASELINE,
+                             RETIRED_CONNECTIVITY_NAME, RETIRED_PRESENCE_TYPES,
+                             SOCIAL_METHODS, UPDATE_FILE, UPDATES_FILE, UPDATE_RESPONSES, current_filename,
+                             USER_PRESENCE_FIELD, USER_PRESENCE_OWNERS,
+                             with_current_service_methods, with_user_presence)
 
 
 RESPONSE = "SendMessageResponse"
@@ -50,17 +53,23 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
         before = declarations(json.loads(self.pre_call_path.read_bytes()))
         for kind in ("message", "enum"):
             for name, (old_path, old) in before[kind].items():
+                if name in RETIRED_PRESENCE_TYPES:
+                    continue
                 path, current = self.current[kind][name]
                 if name == "tinkle.v1.Update":
-                    # test_update_surface pins every appended choice.
-                    current = dict(current, field=current["field"][:len(old["field"])])
+                    # Preserve the surviving cases and order after compacting tags.
+                    surviving = [f for f in old["field"] if f["name"] != RETIRED_CONNECTIVITY_NAME]
+                    old = files.reset_descriptor_numbers(dict(old, field=surviving))
+                    current = dict(current, field=current["field"][:len(surviving)])
                 elif name == "tinkle.v1.Message":
                     old = dict(old, field=[*old["field"], CALL_SUMMARY_FIELD])
-                self.assertEqual((old_path, with_social_fields(old)), (path, current), name)
+                self.assertEqual((old_path, with_user_presence(name, with_social_fields(old))), (path, current), name)
 
     def test_legacy_fields_and_file_moves(self):
         for kind in ("message", "enum"):
             for name, (old_path, old) in self.before[kind].items():
+                if name in RETIRED_PRESENCE_TYPES:
+                    continue
                 with self.subTest(type=name):
                     path, current = self.current[kind][name]
                     self.assertEqual(current_filename(old_path, name), path)
@@ -74,7 +83,7 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
                     elif short in ("GetInfoResponse", "OwnedBot"):
                         # Additional fields are pinned by the bot recovery check below.
                         current = dict(current, field=current["field"][:len(fields)])
-                    self.assertEqual(with_social_fields(expected), current)
+                    self.assertEqual(with_user_presence(name, with_social_fields(expected)), current)
 
     @staticmethod
     def updates_field(tag):
@@ -86,6 +95,10 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
         for name, (_, msg) in self.current["message"].items():
             for field in msg.get("field", []):
                 if field.get("typeName") == ".tinkle.v1.Update":
+                    # Read recovery payloads are pinned separately below.
+                    if (name, field["name"]) in (("tinkle.v1.DirectMessageRecoveryEntry", "incoming_update"),
+                                                 ("tinkle.v1.UpdateBatch", "updates")):
+                        continue
                     self.assertEqual(self.updates_field(field["number"]), field, name)
                     actual.append(name.removeprefix("tinkle.v1."))
         self.assertEqual(145, len(UPDATE_RESPONSES))
@@ -95,7 +108,7 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
         """Review commands by service/method, not just messages whose names end in Response."""
         outputs = []
         without_updates = set()
-        reads = ("Get", "List", "Search", "BatchGet", "Check", "CanSend", "Validate", "Observe")
+        reads = ("Get", "List", "Search", "BatchGet", "Check", "CanSend", "Validate")
         for _, service in self.current["service"].values():
             for method in service["method"]:
                 output = method["outputType"].removeprefix(".tinkle.v1.")
@@ -124,7 +137,32 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
                 {"name": m, "inputType": f".tinkle.v1.{m}Request", "outputType": f".tinkle.v1.{m}Response"}
                 for m in inventory]}
             self.assertEqual((path, expected), services.pop("tinkle.v1." + name))
-        self.assertEqual(self.before["service"], services)
+        expected = {name: (path, with_current_service_methods(service))
+                    for name, (path, service) in self.before["service"].items()
+                    if name != "tinkle.v1.UpdatesService"}
+        self.assertEqual(expected, services)
+
+    def test_user_presence_surface(self):
+        self.assertFalse(RETIRED_PRESENCE_TYPES & self.current["message"].keys())
+        fields = [(name, field) for name, (_, msg) in self.current["message"].items()
+                  for field in msg.get("field", []) if field.get("typeName") == ".tinkle.v1.UserPresence"]
+        self.assertCountEqual([(name, USER_PRESENCE_FIELD) for name in USER_PRESENCE_OWNERS], fields)
+
+    def test_user_presence_snapshot_wire(self):
+        profile = {"id": "9007199254740993"}
+        for presence in (None, {"online": {}}, {"offline": {}}, {"empty": {}},
+                         {"offline": {"lastSeen": "2027-01-01T00:00:00Z"}}):
+            current = profile if presence is None else dict(profile, presence=presence)
+            for name, legacy, fixture in (
+                ("GetUserCompleteResponse", profile, current),
+                ("GetUsersResponse", {"users": [{"data": profile}, {"empty": {"id": "7"}}]},
+                 {"users": [{"data": current}, {"empty": {"id": "7"}}]}),
+            ):
+                with self.subTest(message=name, presence=presence):
+                    wire = self.encode(fixture, name)
+                    self.assertEqual(fixture, self.round_trip(fixture, name))
+                    old = self.convert(wire, name, "binpb", "json", image_path=self.pre_call_path)
+                    self.assertEqual(legacy, json.loads(old.stdout))
 
     def test_update_import_graph(self):
         # Buf rejects import cycles. Check every reachable file, not only direct imports.
@@ -152,6 +190,60 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
 
         visit("tinkle.v1.Update", ())
 
+    def test_update_recovery_surface(self):
+        source = self.after[UPDATES_FILE]
+        self.assertEqual([UPDATE_FILE], source.get("dependency"))
+        self.assertFalse(source.get("enumType"))
+        result = "ListUpdatesResponse"
+        outcomes = [
+            ("caught_up", 1, "UpdateState"),
+            ("complete", 2, "UpdateBatch"),
+            ("partial", 3, "UpdateBatch"),
+            ("reset_required", 4, "UpdateResetRequired"),
+        ]
+        manifests = {
+            "GetUpdateStateRequest": [],
+            "GetUpdateStateResponse": [("state", 1, "MESSAGE", "UpdateState", False, False)],
+            "UpdateState": [("checkpoint", 1, "BYTES", "", False, False)],
+            "ListUpdatesRequest": [("after_checkpoint", 1, "BYTES", "", False, False),
+                                   ("limit", 2, "INT32", "", False, False)],
+            result: [(name, tag, "MESSAGE", typ, False, False) for name, tag, typ in outcomes],
+            "UpdateBatch": [("updates", 1, "MESSAGE", "Update", True, False),
+                            ("next_state", 2, "MESSAGE", "UpdateState", False, False)],
+            "UpdateResetRequired": [("baseline", 1, "MESSAGE", "UpdateState", False, False)],
+        }
+        self.assertCountEqual(manifests, [m["name"] for m in source["messageType"]])
+        for name, fields in manifests.items():
+            self.assert_fields(name, fields, UPDATES_FILE)
+            self.assertEqual([{"name": "result"}] if name == result else [],
+                             self.descriptor(name).get("oneofDecl", []))
+        self.assert_oneof(result, "result", [name for name, _, _ in outcomes], UPDATES_FILE)
+
+    def test_update_recovery_wire(self):
+        """Exercise opaque bytes and result presence; Buf does not enforce runtime policy."""
+        start = {"checkpoint": "AP8="}
+        next_state = {"checkpoint": "Af4="}
+        updates = [{"message_added": {"message": {"messageId": "9007199254740993"}}},
+                   {"contacts_changed": {}}]
+        batch = {"updates": updates, "nextState": next_state}
+        result = "ListUpdatesResponse"
+        for name, fixture in (
+            ("GetUpdateStateRequest", {}),
+            ("GetUpdateStateResponse", {"state": start}),
+            ("ListUpdatesRequest", {"afterCheckpoint": start["checkpoint"], "limit": 500}),
+            (result, {"caughtUp": next_state}),
+            (result, {"complete": batch}),
+            (result, {"partial": batch}),
+            (result, {"partial": {"nextState": next_state}}),  # Filtered-only progress.
+            (result, {"resetRequired": {"baseline": next_state}}),
+        ):
+            with self.subTest(message=name, payload=fixture):
+                self.assertEqual(fixture, self.round_trip(fixture, name))
+        self.assertEqual(b"", self.encode({}, result))
+        self.assertNotEqual(self.encode({"complete": batch}, result), self.encode({"partial": batch}, result))
+        self.assertNotEqual(0, self.convert({"caughtUp": next_state, "complete": batch},
+                                            result, check=False).returncode)
+
     def test_bot_recovery_projections(self):
         self.assert_fields("GetInfoResponse", [
             ("info", 1, "MESSAGE", "BotInfo", False, False),
@@ -163,6 +255,93 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
         self.assertEqual(4, len(self.descriptor("OwnedBot")["field"]))
         known_empty = {"groupDefaultAdminScopes": {}, "broadcastDefaultAdminScopes": {}}
         self.assertEqual(known_empty, self.round_trip(known_empty, "GetInfoResponse"))
+
+    def test_bot_owner_session_shapes_and_round_trips(self):
+        """Pin credential-free session descriptors and codec carriage, not ownership checks."""
+        bot_id = ("bot_id", 1, "INT64", "", False, False)
+        for name, fields in {
+            "BotRuntimeSession": [
+                ("id", 1, "STRING", "", False, False),
+                ("created_at", 2, "MESSAGE", ".google.protobuf.Timestamp", False, False),
+                ("expires_at", 3, "MESSAGE", ".google.protobuf.Timestamp", False, False),
+            ],
+            "GetBotSessionsRequest": [bot_id],
+            "GetBotSessionsResponse": [("sessions", 1, "MESSAGE", "BotRuntimeSession", True, False)],
+            "RevokeBotSessionRequest": [bot_id, ("session_id", 2, "STRING", "", False, False)],
+            "RevokeBotSessionResponse": [("revoked", 1, "BOOL", "", False, False)],
+        }.items():
+            with self.subTest(message=name):
+                self.assert_fields(name, fields, "tinkle/v1/bots.proto")
+                self.assertNotIn("oneofDecl", self.descriptor(name))
+
+        selector = {"botId": "9007199254740993"}
+        session = {"id": "e14a51f8-8110-4d35-9da1-817262d6b4bf", "createdAt": "2027-01-01T00:00:00.123Z",
+                   "expiresAt": "2027-02-01T00:00:00Z"}
+        for name, fixture in (
+            ("GetBotSessionsRequest", selector),
+            ("GetBotSessionsResponse", {"sessions": [session]}),
+            ("RevokeBotSessionRequest", dict(selector, sessionId=session["id"])),
+            ("RevokeBotSessionResponse", {"revoked": True}),
+        ):
+            with self.subTest(message=name):
+                self.assertEqual(fixture, self.round_trip(fixture, name))
+        self.assertEqual(b"", self.encode({"sessions": []}, "GetBotSessionsResponse"))
+
+    def test_direct_message_recovery_surface(self):
+        source = self.after[DIRECT_MESSAGE_RECOVERY_FILE]
+        self.assertFalse(source.get("service"))
+        self.assertEqual([UPDATE_FILE], source.get("dependency"))
+        self.assertEqual(["DirectMessageRecoveryEntry", "DirectMessageRecoveryAdvance",
+                          "DirectMessageRecoveryBaseline"], [m["name"] for m in source["messageType"]])
+        self.assertEqual(["DirectMessageRecoveryBaselineReason"], [e["name"] for e in source["enumType"]])
+        self.assertEqual({
+            "name": "DirectMessageRecoveryEntry", "oneofDecl": [{"name": "entry"}], "field": [
+                {"name": "incoming_update", "jsonName": "incomingUpdate", "number": 1,
+                 "label": "LABEL_OPTIONAL", "type": "TYPE_MESSAGE", "typeName": ".tinkle.v1.Update",
+                 "oneofIndex": 0},
+                {"name": "advance", "jsonName": "advance", "number": 2,
+                 "label": "LABEL_OPTIONAL", "type": "TYPE_MESSAGE",
+                 "typeName": ".tinkle.v1.DirectMessageRecoveryAdvance", "oneofIndex": 0},
+            ],
+        }, self.descriptor("DirectMessageRecoveryEntry", DIRECT_MESSAGE_RECOVERY_FILE))
+        self.assertEqual({"name": "DirectMessageRecoveryAdvance"},
+                         self.descriptor("DirectMessageRecoveryAdvance", DIRECT_MESSAGE_RECOVERY_FILE))
+
+    def test_direct_message_recovery_entry_wire(self):
+        """Carry the shared MessageAdded wire payload and distinguish an empty marker from no case."""
+        name = "DirectMessageRecoveryEntry"
+        sender = "9007199254740993"
+        body = {"target": {"userId": sender}, "fromId": sender, "messageId": "9007199254740995",
+                "acceptSeq": "42", "bodyRevision": "3", "message": "Synthetic DM"}
+        update = {"message_added": {"message": body}}
+        entry = {"incomingUpdate": update}
+        update_wire = self.encode(update, "Update")
+        self.assertLess(len(update_wire), 128)  # Single-byte length prefix for this fixture.
+        self.assertEqual(b"\x0a" + bytes([len(update_wire)]) + update_wire, self.encode(entry, name))
+        self.assertEqual(entry, self.round_trip(entry, name))
+
+        advance = {"advance": {}}
+        self.assertEqual(b"\x12\x00", self.encode(advance, name))
+        self.assertEqual(advance, self.round_trip(advance, name))
+        self.assertEqual(b"", self.encode({}, name))
+        self.assertNotEqual(0, self.convert({**entry, **advance}, name, check=False).returncode)
+
+    def test_direct_message_recovery_baseline_reasons(self):
+        name = "DirectMessageRecoveryBaseline"
+        self.assert_fields(name, [
+            ("reason", 1, "ENUM", "DirectMessageRecoveryBaselineReason", False, False),
+        ], DIRECT_MESSAGE_RECOVERY_FILE)
+        self.assertNotIn("oneofDecl", self.descriptor(name))
+        prefix = "DIRECT_MESSAGE_RECOVERY_BASELINE_REASON_"
+        values = [(prefix + "UNSPECIFIED", 0), (prefix + "INITIAL", 1), (prefix + "GAP", 2)]
+        path, reason_enum = self.current["enum"]["tinkle.v1.DirectMessageRecoveryBaselineReason"]
+        self.assertEqual(DIRECT_MESSAGE_RECOVERY_FILE, path)
+        self.assertEqual([{"name": reason, "number": number} for reason, number in values], reason_enum["value"])
+        for reason, number in values[1:]:
+            with self.subTest(reason=reason):
+                fixture = {"reason": reason}
+                self.assertEqual(b"\x08" + bytes([number]), self.encode(fixture, name))
+                self.assertEqual(fixture, self.round_trip(fixture, name))
 
     def test_owner_dialog_commands(self):
         target = ("target", 1, "MESSAGE", "Target", False, False)
@@ -183,7 +362,7 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
         self.assertFalse(source.get("enumType"))
         self.assertEqual(["Update"], [d["name"] for d in source["messageType"]])
         update = self.descriptor("Update", UPDATE_FILE)
-        self.assertEqual(79, len(CASE_FILES))
+        self.assertEqual(78, len(CASE_FILES))
         expected = []
         for tag, name in enumerate(CASE_FILES, 1):
             key = re.sub(r"(?<!^)(?=[A-Z])", "_", name).lower()
@@ -255,14 +434,13 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
         wire = self.encode({"dialog_changed": {}}, "Update") + self.encode(last, "Update")
         self.assertEqual(last, self.decode(wire, "Update"))
 
-    def test_pre_call_reader_preserves_known_siblings(self):
+    def test_unknown_update_preserves_known_siblings(self):
         first = {"dialog_changed": {"target": {"chatId": "7"}}}
         last = {"reconciliation_required": {}}
-        current = {"updates": [first, {"call_changed": {}}, last]}
-        wire = self.encode(current, RESPONSE)
-        self.assertEqual(current, self.decode(wire, RESPONSE))
-        old = self.convert(wire, RESPONSE, "binpb", "json", image_path=self.pre_call_path)
-        self.assertEqual({"updates": [first, {}, last]}, json.loads(old.stdout))
+        # Response tag 4 (updates) contains an unknown length-delimited Update tag 127.
+        unknown = b"\x22\x03\xfa\x07\x00"
+        wire = self.encode({"updates": [first]}, RESPONSE) + unknown + self.encode({"updates": [last]}, RESPONSE)
+        self.assertEqual({"updates": [first, {}, last]}, self.decode(wire, RESPONSE))
         self.assertNotEqual(0, self.convert(wire[:-1], RESPONSE, "binpb", "json", check=False).returncode)
 
     def test_pre_call_reader_keeps_message_fields_and_known_updates(self):
@@ -275,22 +453,6 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
         self.assertEqual(current, self.decode(wire, RESPONSE))
         old = self.convert(wire, RESPONSE, "binpb", "json", image_path=self.pre_call_path)
         self.assertEqual({"message": message, "updates": [{}, known]}, json.loads(old.stdout))
-
-    def test_pre_payments_reader_keeps_known_update_siblings(self):
-        old = self.image_path.with_name("before-payments.json")
-        files.run_buf("build", ".git#ref=a83e60986f837d7b3457e1e56c34e0904b2dcf3f", "--exclude-source-info",
-                      "--as-file-descriptor-set", "-o", str(old))
-        first = {"post_likes_changed": {}}
-        last = {"dialog_changed": {"target": {"chatId": "7"}}}
-        current = {"updates": [first, {"payment_changed": {"paymentId": "p", "revision": "1"}},
-                               {"refund_changed": {"refundId": "r", "revision": "2"}},
-                               {"my_entitlements_changed": {"revision": "3"}},
-                               {"my_boosts_changed": {"revision": "4"}},
-                               {"boost_status_changed": {"target": {"channelId": "7"}, "revision": "5"}}, last]}
-        wire = self.encode(current, RESPONSE)
-        self.assertEqual(current, self.decode(wire, RESPONSE))
-        old_view = self.convert(wire, RESPONSE, "binpb", "json", image_path=old)
-        self.assertEqual({"updates": [first, {}, {}, {}, {}, {}, last]}, json.loads(old_view.stdout))
 
     def test_binary_response_compatibility_in_both_directions(self):
         legacy = {"message": {"messageId": "9007199254740993", "target": {"chatId": "9"}, "fromId": "11",

@@ -7,6 +7,7 @@ export default {
   'connection-initialization': 'Connection Initialization',
   'device-enrollment': 'Device Enrollment',
   'applying-updates': 'Applying updates',
+  'direct-bots-and-updates': 'Direct bots and updates',
   'daily-and-posts': 'Daily and Posts',
   analytics: 'Analytics',
   payments: 'Payments and premium',

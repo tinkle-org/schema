@@ -10,22 +10,33 @@ import "tinkle/v1/common.proto";
 
 option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
 
-// AuthService verifies phone ownership and enrolls per-device authorization keys.
+// AuthService verifies human phone ownership or an existing bot's token and
+// enrolls a key for a session of the resolved principal.
 // No authentication response issues a bearer credential. Enrollment delivery
 // and activation use the binding's confidential pinned Bootstrap channel for
 // provisioning; rotation delivery may use the current ACTIVE connection.
 // Returning clients prove possession of an ACTIVE key before account calls;
 // STAGED keys MUST NOT pass Returning admission.
+// Bind each enrollment immutably to the principal ID and class (human or bot)
+// resolved from verified server state. A user projection, request selector,
+// client label, or key scope cannot establish either. A bot acts only as itself
+// and never inherits its owner's authority.
+// On Returning, deny bot callers by default. Require explicit bot permission
+// for the invoked method, including the target of a wrapped call, and enforce
+// its resource-level checks. ACCOUNT scope and wrapper access do not confer
+// additional privileges. Bootstrap methods have separate prerequisites and do
+// not grant Returning access.
 service AuthService {
-  // SendCode durably accepts an SMS delivery job and returns its verification
-  // identifier. Acceptance does not promise the handset has received the SMS.
+  // SendCode is for human phone verification only. It durably accepts an SMS
+  // delivery job and returns its identifier, not proof of handset receipt.
   rpc SendCode(SendCodeRequest) returns (SendCodeResponse);
 
-  // SignIn verifies the SMS code, resolves or creates the account, and stages a
-  // host-generated key. Before sending, durably retain operation_id and a random
-  // resume_secret. Identical staged retries resolve the same operation and key;
-  // changing its inputs is a conflict. After activation, retries return
-  // FAILED_PRECONDITION without key material; use authorized ResumeEnrollment.
+  // SignIn verifies the SMS code, resolves or creates the human account, and
+  // stages a host-generated key. Durably retain operation_id and a random
+  // resume_secret before sending. Identical staged retries resolve the same
+  // operation and key; changing its inputs is a conflict. After activation,
+  // retries return FAILED_PRECONDITION without key material; use authorized
+  // ResumeEnrollment.
   // A lost response is recovered with ResumeEnrollment.
   // An in-progress operation is retryable, not permission to mint another key.
   // Requires initialized, descriptive device_model, platform, os_version,
@@ -33,10 +44,39 @@ service AuthService {
   // SignIn neither activates the key nor promotes the current connection.
   rpc SignIn(SignInRequest) returns (SignInResponse);
 
+  // SignInBot stages a host-generated key for the existing bot identified by a
+  // valid, already-issued token. It neither creates a bot nor authenticates its
+  // owner. Requires confidential pinned Bootstrap and the initialized core
+  // ClientInfo labels from ConnectionService.InitConnect. It neither activates
+  // the key nor promotes the current connection.
+  // Durably retain operation_id and resume_secret before the first attempt. An
+  // authorized staged retry must supply the same token, UUID, and secret; it
+  // returns the same enrollment. Changed inputs to an authorized operation
+  // conflict and cannot replace it. After activation an otherwise authorized
+  // retry returns FAILED_PRECONDITION without key material. Recover uncertain
+  // delivery through ResumeEnrollment; an in-progress operation is retryable
+  // and cannot mint another key.
+  // Return the same UNAUTHENTICATED denial for unknown, invalid, revoked, or
+  // superseded tokens, without disclosing bot, owner, or operation state. If
+  // validity cannot be checked because the credential authority is unavailable,
+  // return UNAVAILABLE, not a credential denial. Staging and disclosure both
+  // require verified current authority. An outage proves neither rollback nor
+  // revocation.
+  rpc SignInBot(SignInBotRequest) returns (SignInBotResponse);
+
   // ResumeEnrollment recovers protected delivery using the retained operation
-  // UUID and secret, without reusing the SMS code. It may redeliver the same key
-  // while staged, or after activation within the operation's recovery window.
+  // UUID and secret, without reusing the SMS code or bot token. It may redeliver
+  // the same key while staged or after activation within the recovery window.
   // Expired, revoked, replaced, or wrongly authenticated operations return no key.
+  // Unknown operations and wrong secrets get the same UNAUTHENTICATED denial
+  // without disclosing operation or identity state. If a required authority
+  // lookup cannot be completed, return UNAVAILABLE with no material instead.
+  // Neither error proves the original attempt had no effect or that a binding
+  // is retired. Retain the operation capability for recovery.
+  // Bot recovery uses confidential pinned Bootstrap and requires the original
+  // bot authorization generation to be current at disclosure. Any SignInBot
+  // retry requires the exact original inputs and a current credential. After
+  // confirmed token replacement, use a fresh operation UUID and secret.
   rpc ResumeEnrollment(ResumeEnrollmentRequest) returns (ResumeEnrollmentResponse);
 
   // ActivateEnrollment is called over pinned Bootstrap after the client claims
@@ -48,11 +88,14 @@ service AuthService {
   // no secret, and never rebinds the live principal. Only after activation may a
   // fresh Returning connection authenticate the ACTIVE key; initialize it before
   // account calls. Rotation activation atomically replaces the previous tuple.
+  // Bot activation, including exact retries, requires the original bot
+  // authorization generation to remain current.
   rpc ActivateEnrollment(ActivateEnrollmentRequest) returns (ActivateEnrollmentResponse);
 
-  // RotateEnrollment stages a replacement for the current authenticated device
-  // session. Retain a fresh operation UUID and random resume secret before the
-  // call. The old tuple remains usable until activation; replacement never
+  // RotateEnrollment stages a replacement for the current authenticated human
+  // or bot session without changing its principal or bot authorization generation.
+  // Retain a fresh operation UUID and random resume secret before the call.
+  // The old tuple remains usable until activation; replacement never
   // extends a revoked session. Identical staged retries return the same candidate;
   // overlapping rotations conflict. ResumeEnrollment recovers a lost delivery.
   rpc RotateEnrollment(RotateEnrollmentRequest) returns (RotateEnrollmentResponse);
@@ -182,12 +225,38 @@ message SignInResponse {
   DeviceEnrollment enrollment = 3;
 }
 
+// SignInBotRequest is secret-bearing; never log or trace this message, including
+// when it is carried inside InitConnect. It contains no principal selector.
+message SignInBotRequest {
+  // Required opaque credential issued for one existing bot. Preserve it exactly.
+  // For this flow, send only in this request body, never in runtime metadata,
+  // on Returning, or on ordinary RPCs. Never echo the token, including in errors.
+  string bot_token = 1;
+  // Required random UUID, retained before the first call. Reuse only for
+  // identical retries.
+  string operation_id = 2;
+  // Required 32 cryptographically random bytes, securely retained before the
+  // first call. Treat as key-equivalent: it authorizes recovery and Bootstrap
+  // activation only for this operation, never Returning or ordinary RPCs.
+  bytes resume_secret = 3;
+}
+
+// SignInBotResponse delivers no bearer token and must not be logged or put in updates.
+message SignInBotResponse {
+  // Required active User.data with bot=true and id=enrollment.user_id. Do not
+  // disclose owner-account data. The bot flag is descriptive, not authority.
+  User bot = 1;
+  // Required STAGED enrollment with ACCOUNT scope. Persist securely and use
+  // ActivateEnrollment, which returns the existing DeviceEnrollmentStatus.
+  DeviceEnrollment enrollment = 2;
+}
+
 // DeviceKeyScope separates keys by their permitted application use. The scope
 // is part of the immutable (handle, enrollment_epoch, scope) binding.
 enum DeviceKeyScope {
   // Never accepted for enrollment or authentication.
   DEVICE_KEY_SCOPE_UNSPECIFIED = 0;
-  // Device authentication for this account's public application API.
+  // Session authentication for this human or bot account's public application API.
   DEVICE_KEY_SCOPE_ACCOUNT = 1;
 }
 
@@ -206,15 +275,24 @@ enum DeviceEnrollmentState {
 }
 
 // DeviceEnrollment is secret-bearing key delivery, available only from SignIn,
-// RotateEnrollment, or an authorized ResumeEnrollment. Never log this message.
+// SignInBot, RotateEnrollment, or an authorized ResumeEnrollment. Never log it.
 // The host generates the key and handle; descriptive client IDs cannot choose
 // them. Persist the whole record atomically in secure storage before activation.
+// Revoking or replacing a bot token retires the bot's prior authorization
+// generation: invalidate dependent active sessions, pending enrollments and
+// staged replacements. Require current authority at admission and at every
+// effect or disclosure, including staging, recovery, activation, and rotation.
+// No prior admission, old proof, token retry, or retained operation capability
+// restores a retired generation, even after a new token is issued. This does
+// not revoke the owner's sessions. Exact retired bindings follow
+// GetEnrollmentDisposition; a denial or outage is not retirement evidence.
 message DeviceEnrollment {
   // Client-generated enrollment operation UUID.
   string operation_id = 1;
   // Neutral device-session UUID; stable through key rotations, never a credential.
   string session_id = 2;
-  // Exactly 32 random authorization-key bytes. Never an SMS or provider token.
+  // Exactly 32 random authorization-key bytes. Never an SMS code, provider
+  // credential, or bot token.
   bytes authorization_key = 3;
   // Exactly 8 opaque handle bytes, bound immutably to this key, epoch, and scope.
   bytes handle = 4;
@@ -257,7 +335,8 @@ message DeviceEnrollmentStatus {
 
 // ResumeEnrollmentRequest authorizes redelivery for one retained operation.
 message ResumeEnrollmentRequest {
-  // Required original operation UUID, retained before SignIn or RotateEnrollment.
+  // Required original operation UUID, retained before SignIn, SignInBot, or
+  // RotateEnrollment.
   string operation_id = 1;
   // Required original 32-byte provisioning capability. Never log this value.
   bytes resume_secret = 2;
@@ -284,7 +363,8 @@ message ActivateEnrollmentRequest {
   // Required immutable purpose from delivery.
   DeviceKeyScope scope = 5;
   // Required original provisioning capability: exactly 32 random bytes retained
-  // before SignIn or RotateEnrollment. Must authenticate operation_id; never log.
+  // before SignIn, SignInBot, or RotateEnrollment. Must authenticate operation_id;
+  // never log.
   bytes resume_secret = 6;
 }
 

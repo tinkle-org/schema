@@ -1,0 +1,57 @@
+syntax = "proto3";
+
+package tinkle.v1;
+
+import "tinkle/v1/update.proto";
+
+option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
+
+// DirectMessageRecoveryEntry is application data for a negotiated, bounded
+// stream of incoming text DMs addressed to the authenticated human or bot.
+// It is neither an RPC nor a transport envelope. Use the same projection on
+// live delivery and replay. The binding supplies the opaque, recipient-scoped
+// predecessor and result checkpoints; entry content cannot advance them alone.
+// An unset, unsupported, or invalid entry cannot be applied or confirmed.
+message DirectMessageRecoveryEntry {
+  // One deliverable message or an explicit checkpoint-only advance.
+  oneof entry {
+    // Require Update.message_added with a present Message and positive message_id.
+    // Its from_id and target.user_id must identify the same positive peer, distinct
+    // from the recipient. Use the current authorized projection for the retained
+    // acceptance. Include newly seen DMs and committed direct StartBot text;
+    // exclude outgoing messages, rooms, pending sends, service items, edits as
+    // separate events, and ephemeral hints.
+    // Deduplicate by recipient, target, and message_id; use body_revision to
+    // merge fresher bodies, never to decide whether to run bot work again.
+    Update incoming_update = 1;
+    // Explicitly advances over a settled contiguous prefix with nothing to
+    // deliver. This cannot cover an unresolved commit, authorization check, or
+    // body read. It is not a removal, a retention-gap reset, or a read receipt.
+    DirectMessageRecoveryAdvance advance = 2;
+  }
+}
+
+// DirectMessageRecoveryAdvance exposes no message IDs, counts, or reasons.
+// Coalesce filtered positions; this marker must not enumerate hidden messages.
+message DirectMessageRecoveryAdvance {}
+
+// DirectMessageRecoveryBaseline records a binding-issued cut for a new or
+// explicitly reset consumer. It carries no messages and never enqueues bot work.
+// The binding supplies the cut. Recover strictly after it; persist the reason
+// with the cut and any required reconciliation before confirming installation.
+message DirectMessageRecoveryBaseline {
+  // Required reason. Unknown values must not install or advance the baseline.
+  DirectMessageRecoveryBaselineReason reason = 1;
+}
+
+// DirectMessageRecoveryBaselineReason distinguishes deliberate startup from
+// a reset where some original work may have been lost.
+enum DirectMessageRecoveryBaselineReason {
+  // Invalid; do not install a baseline.
+  DIRECT_MESSAGE_RECOVERY_BASELINE_REASON_UNSPECIFIED = 0;
+  // Explicit first setup for a new consumer; no pre-setup backfill.
+  DIRECT_MESSAGE_RECOVERY_BASELINE_REASON_INITIAL = 1;
+  // Prior progress cannot safely resume. Earlier events may be missing; require
+  // explicit gap handling even if some of the skipped interval is still retained.
+  DIRECT_MESSAGE_RECOVERY_BASELINE_REASON_GAP = 2;
+}

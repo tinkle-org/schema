@@ -6,8 +6,9 @@ import re
 import unittest
 
 import test_files_schema as files
-from update_contract import NEW_SERVICE_METHODS, UPDATE_RESPONSES, current_filename
 from test_thumbnail_schema import THUMBNAILS
+from update_contract import (DIRECT_BOT_METHOD_ADDITIONS, NEW_SERVICE_METHODS, RETIRED_PRESENCE_TYPES,
+                             UPDATE_RESPONSES, current_filename)
 
 
 # Exact RPC additions since the pinned baseline, in owning service order.
@@ -40,6 +41,7 @@ class AsyncMediaSchemaTests(files.BufSchemaTestCase):
             "--as-file-descriptor-set", "-o", "-#format=json").stdout)
         old_services = {"tinkle.v1." + s["name"] for p in baseline["file"]
                         if p["name"].startswith("tinkle/") for s in p.get("service", [])}
+        old_services.discard("tinkle.v1.UpdatesService")
         self.assertEqual(old_services | {"tinkle.v1." + name for name in ("CallsService", "SocialService", *NEW_SERVICE_METHODS)},
                          set(self.declarations["service"]))
 
@@ -55,10 +57,12 @@ class AsyncMediaSchemaTests(files.BufSchemaTestCase):
         def compare_messages(items, prefix, current):
             """Keep all prior field descriptors except numbers and exact retirements."""
             for old in items:
+                identity = prefix + old["name"]
+                if identity in RETIRED_PRESENCE_TYPES:
+                    continue
                 if prefix == "tinkle.v1." and old["name"] in ("MediaVariant", "MediaVariantSource"):
                     continue
                 new = current[old["name"]]
-                identity = prefix + old["name"]
                 new_fields = {f["name"]: f for f in new.get("field", [])}
                 removed = {(f["name"], f["number"]) for f in old.get("field", [])
                            if f["name"] not in new_fields}
@@ -93,11 +97,19 @@ class AsyncMediaSchemaTests(files.BufSchemaTestCase):
                            for name, (path, declaration) in self.declarations["enum"].items()
                            if path == current_filename(proto["name"], name)}, "tinkle.v1.")
             for service in proto.get("service", []):
-                new = self.declarations["service"]["tinkle.v1." + service["name"]][1]
-                old_names = {m["name"] for m in service["method"]}
-                self.assertEqual(service["method"], [m for m in new["method"] if m["name"] in old_names])
-                self.assertEqual(METHODS.get(service["name"], []),
-                                 [m["name"] for m in new["method"] if m["name"] not in old_names])
+                service_name = service["name"]
+                if service_name == "UpdatesService":
+                    continue
+                new = self.declarations["service"]["tinkle.v1." + service_name][1]
+                old_methods = [m for m in service["method"]
+                               if (service_name, m["name"]) != ("ContactsService", "GetPresences")]
+                old_names = {m["name"] for m in old_methods}
+                self.assertEqual(old_methods, [m for m in new["method"] if m["name"] in old_names])
+                expected = METHODS.get(service_name, []) + [
+                    name for name, _ in DIRECT_BOT_METHOD_ADDITIONS.get(service_name, ())
+                ]
+                self.assertEqual(expected, [m["name"] for m in new["method"] if m["name"] not in old_names],
+                                 service_name)
 
     def test_removed_contract_and_fields(self):
         """Remove generic publication and retired fields, without reserved placeholders."""
@@ -371,8 +383,6 @@ class AsyncMediaSchemaTests(files.BufSchemaTestCase):
             field = self.descriptor(name)["field"][-1]
             self.assertEqual(("representation_revision", 7, "TYPE_UINT64", True),
                              (field["name"], field["number"], field["type"], field["proto3Optional"]))
-        methods = self.declarations["service"]["tinkle.v1.UpdatesService"][1]["method"]
-        self.assertEqual(["ObserveConnectivity"], [m["name"] for m in methods])
 
     def test_policy_and_import_boundaries(self):
         """Pin lifecycle safety and one thumbnail policy, without claiming runtime proof."""

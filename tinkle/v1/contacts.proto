@@ -26,9 +26,6 @@ service ContactsService {
   // Supports hash-based caching for differential sync.
   rpc GetContacts(GetContactsRequest) returns (GetContactsResponse);
 
-  // GetPresences retrieves online/offline/unknown status for all caller's contacts.
-  rpc GetPresences(GetPresencesRequest) returns (GetPresencesResponse);
-
   // AddContact adds a known Tinkle user as a contact.
   rpc AddContact(AddContactRequest) returns (AddContactResponse);
 
@@ -95,20 +92,6 @@ message ImportedContact {
   string custom_id = 2;
 }
 
-// ContactPresence represents a single contact's presence status.
-message ContactPresence {
-  // User ID.
-  int64 user_id = 1;
-  // Presence status (online, offline, or unknown).
-  UserPresence status = 2;
-}
-
-// ContactPresences is the response for GetPresences.
-message ContactPresences {
-  // Presence information for the caller's contacts.
-  repeated ContactPresence presences = 1;
-}
-
 // PeerBlocked represents a blocked peer entry.
 message PeerBlocked {
   // Blocked peer ID.
@@ -163,19 +146,6 @@ message GetContactsResponse {
   repeated Contact contacts = 1;
   // Count of saved contacts (including non-Tinkle).
   int32 saved_count = 2;
-}
-
-// =============================================================================
-// Contact Presence
-// =============================================================================
-
-// GetPresencesRequest is empty; identity comes from trusted session context.
-message GetPresencesRequest {}
-
-// GetPresencesResponse is the response for GetPresences.
-message GetPresencesResponse {
-  // Presence information for the caller's contacts.
-  repeated ContactPresence presences = 1;
 }
 
 // =============================================================================

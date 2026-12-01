@@ -1,29 +1,98 @@
-// Ephemeral connectivity observations, independent of delivery transport.
 syntax = "proto3";
 
 package tinkle.v1;
 
-import "tinkle/v1/application_updates.proto";
+import "tinkle/v1/update.proto";
 
 option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
 
-// UpdatesService exposes privacy-filtered connectivity to authenticated callers.
-// No observation is durable, and the service does not retain or replay history.
+// UpdatesService provides bounded catch-up across domains for an authenticated
+// recipient. Each installation keeps its own applied checkpoint; a call does
+// not advance progress on any device. Replay rechecks current authorization and
+// disclosure. It excludes ephemeral observations and presentation effects, such
+// as presence, typing, room-online samples, and reaction animations. It does not
+// replace authoritative reads, keyed command recovery, or negotiated DM recovery.
 service UpdatesService {
-  // ObserveConnectivity returns current privacy-filtered connectivity, then changes.
-  // A revision-only change need not emit an observation. There is no retained replay.
-  rpc ObserveConnectivity(ObserveConnectivityRequest) returns (stream ObserveConnectivityResponse);
+  // GetUpdateState establishes a starting cut for a client without local state.
+  // Take it before building the local view. Durably record the cut and the
+  // pending build together, then list changes after it once the view is built.
+  // A client with durable progress must resume from it, not fetch a new cut.
+  rpc GetUpdateState(GetUpdateStateRequest) returns (GetUpdateStateResponse);
+
+  // ListUpdates reads retained changes strictly after the applied checkpoint.
+  // The first call in a round selects a fixed settled upper boundary; continue
+  // a partial result with its returned checkpoint, which preserves that boundary.
+  // Changes after it remain eligible for a later round. Do not skip an unsettled
+  // change that could later appear behind a returned checkpoint.
+  rpc ListUpdates(ListUpdatesRequest) returns (ListUpdatesResponse);
 }
 
-// ObserveConnectivityRequest selects a bounded set of privacy-filtered observations.
-message ObserveConnectivityRequest {
-  // user_ids contains at most 100 distinct positive IDs, subject to lower limits.
-  repeated int64 user_ids = 1 [json_name = "user_ids"];
+// GetUpdateStateRequest selects the view from trusted session context.
+message GetUpdateStateRequest {}
+
+// GetUpdateStateResponse establishes a baseline; it contains no resource state.
+message GetUpdateStateResponse {
+  // Required starting cut through settled changes, not an observed broker head.
+  // Authoritative reads made for the rebuild must cover state through the cut;
+  // the service must not issue a baseline if it cannot establish that guarantee.
+  UpdateState state = 1;
 }
 
-// ObserveConnectivityResponse carries one current observation at a time.
-// Observations have no durable replay cursor and must be discarded on disconnect.
-message ObserveConnectivityResponse {
-  // update is one authorized initial observation or subsequent disclosed change.
-  ConnectivityChanged update = 1;
+// UpdateState is a server-issued recovery position for the caller's view. It is
+// not a snapshot, a revision, an operation key, or a transport acknowledgment.
+message UpdateState {
+  // Required nonempty opaque token bound to the authorized recipient, view, and
+  // continuity generation. Pass it back unchanged; do not compare or interpret it.
+  bytes checkpoint = 1;
+}
+
+// ListUpdatesRequest resumes from the last durably applied position or baseline.
+message ListUpdatesRequest {
+  // Required checkpoint from this service. Empty never means start at the head.
+  // Reject malformed checkpoints and checkpoints outside the caller's scope;
+  // they are not valid requests for a reset.
+  bytes after_checkpoint = 1;
+  // Maximum number of returned updates, 1..500; zero uses the server default.
+  // Finite scan, byte, and time budgets can shorten a batch. If no progress can
+  // be made temporarily, return a retryable error, not a non-advancing partial.
+  int32 limit = 2;
+}
+
+// ListUpdatesResponse carries exactly one result on success. Only partial
+// continues the round. An unset or unsupported result cannot advance progress.
+message ListUpdatesResponse {
+  oneof result {
+    // No visible updates remain in this round. The state may advance over
+    // settled positions that do not disclose an update to the caller.
+    UpdateState caught_up = 1;
+    // A nonempty batch that finishes the round through its fixed boundary.
+    UpdateBatch complete = 2;
+    // An advancing batch with work remaining in the same round. It may have
+    // no visible updates if the server only processed filtered positions.
+    UpdateBatch partial = 3;
+    // The previously issued checkpoint cannot resume, such as after retention
+    // expiry or a loss of continuity. No changes are delivered by this result.
+    UpdateResetRequired reset_required = 4;
+  }
+}
+
+// UpdateBatch covers a processed prefix of the current recovery round.
+message UpdateBatch {
+  // Updates in replay order, with current authorized projections. Use domain
+  // identity and revision rules for duplicates and overlap with live delivery.
+  repeated Update updates = 1;
+  // Required checkpoint after the processed prefix. Save it with the applied
+  // changes and any required refresh work. If any update is unknown or cannot
+  // be applied, keep the previous checkpoint. Live delivery and command replies
+  // cannot advance it.
+  UpdateState next_state = 2;
+}
+
+// UpdateResetRequired asks the client to rebuild, not to treat the gap as applied.
+message UpdateResetRequired {
+  // Required replacement cut with the same guarantees as GetUpdateState. Before
+  // switching, mark the recovery view stale and durably record the rebuild
+  // obligation with this cut. Rebuild from authoritative reads, then resume after
+  // the cut to cover concurrent changes.
+  UpdateState baseline = 1;
 }

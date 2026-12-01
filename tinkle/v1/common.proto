@@ -154,6 +154,9 @@ message User {
     optional bool scam = 10;
     optional bool bot = 11;
     optional bool deleted = 12;
+    // Viewer-filtered snapshot populated only by GetUsers. If absent, presence
+    // is unavailable or withheld; absence is not evidence that the user is offline.
+    UserPresence presence = 13;
   }
 }
 
@@ -172,15 +175,15 @@ message Target {
 // Presence Messages
 // =============================================================================
 
-// UserPresence represents a user's online/offline/unknown presence.
-// Used for public-facing presence information in contact lists.
+// UserPresence is a viewer-filtered snapshot, not an account lifecycle state
+// or a live subscription. Omit it when presence is unavailable or withheld.
 message UserPresence {
   oneof status {
     // User is currently online
     OnlineStatus online = 1;
     // User is offline with optional last seen time
     OfflineStatus offline = 2;
-    // Presence unknown (user never seen or no record exists)
+    // Presence is unknown; this never means offline.
     EmptyStatus empty = 3;
   }
 }
@@ -190,11 +193,12 @@ message OnlineStatus {}
 
 // OfflineStatus indicates the user is offline.
 message OfflineStatus {
-  // When the user was last seen online.
+  // When the user was last seen online, only if independently known and
+  // authorized for this viewer. Do not derive it from connection lease timing.
   google.protobuf.Timestamp last_seen = 1;
 }
 
-// EmptyStatus indicates presence is unknown (user has never been seen).
+// EmptyStatus indicates presence is unknown; it does not disclose why.
 message EmptyStatus {}
 
 // =============================================================================

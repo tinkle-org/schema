@@ -3,7 +3,7 @@ name: conformance
 # Schema/codec conformance checks (pure Python, no bindings). Compares
 # declarations against origin/main plus the pinned pre-media-change revision,
 # pins names/types/presence/methods while allowing the intentional global tag
-# reset, checks compact numbering/no reservations, and exercises Buf codecs.
+# reset, checks compact numbering and explicit retirements, and exercises Buf codecs.
 # This is independent of buf-ci (which owns lint/format/breaking/publish) so
 # the suites can evolve separately. On main pushes, origin/main equals HEAD,
 # so that comparison becomes an internal-consistency check; the pinned media

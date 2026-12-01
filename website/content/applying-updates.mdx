@@ -1,28 +1,45 @@
 ---
 title: Applying updates
-description: Apply typed command replies, order recipient-specific changes, and recover visible state and private command outcomes separately.
+description: Apply typed command replies, catch up on durable recipient-visible changes, and recover private command outcomes separately.
 ---
 
 # Applying updates
 
-`tinkle/v1/update.proto` defines `Update` for one recipient. Its `change` oneof identifies the kind of change. A live delivery can carry one `Update`; command replies that include changes declare `repeated Update updates` directly. Neither path uses a wrapper or a shared collection of related entities.
+`tinkle/v1/update.proto` defines `Update` for one recipient. Its `change` oneof
+identifies the kind of change. A live delivery can carry one `Update`; command
+replies that include updates declare `repeated Update updates` directly.
 
-Select the current wire contract explicitly before decoding a live `Update`. The retired replay-era `tinkle.v1.Update` has the same name but a different wire format. Never infer the contract from payload bytes or a successful parse, and never decode a stored legacy record as a current update.
+Select the application payload version explicitly before decoding a live
+`Update`. A successful parse does not establish which version was sent.
 
-## Choose one path for a command reply
+## Apply command replies
 
-On a reply that declares `updates`, use the number of entries. Protobuf does not distinguish an omitted repeated field from an empty list.
+Always process the method-specific result fields and any authorized related
+entities the reply returns, regardless of `updates`. Protobuf does not
+distinguish an omitted repeated field from an empty list.
 
 | Reply | Client action |
 | --- | --- |
-| Empty or omitted | Use the method's existing result fields, if any. For a successful `SetDraft`, `SetDialogPin`, or `MoveDialogToSpace` with no updates, refresh `GetDialogs`. An empty list alone says nothing about whether the command succeeded. |
-| Nonempty | Merge recognized changes once. Keep the method-specific results and any authorized related entities the reply already returns. Do not apply the same changes again from legacy fields. |
+| Empty or omitted | There are no update entries to apply. The list alone does not indicate success or failure. After a successful `SetDraft`, `SetDialogPin`, or `MoveDialogToSpace` with no updates, refresh via `GetDialogs`. |
+| Nonempty | Process entries independently. Merge recognized changes using the owning domain's identity and ordering rules. Ignore stale changes without dropping other entries, and apply each effect only once across the reply, live delivery, and recovery. |
 
-For example, `SendMessageResponse` keeps `message`, `users`, and `chats` at tags 1–3 and carries `updates` at tag 4. If `message_added` describes the same message as `message`, merge it only once; the reply's authorized `users` and `chats` still describe the related entities. Other methods retain results such as failed import items or operation progress.
+For example, if `SendMessageResponse.message` and `message_added` describe the
+same message, merge them into one cache entry using the body revision. Process
+the reply's authorized `users` and `chats` separately. Read
+`ImportContactsResponse.retry_contacts` for items to retry and
+`DeleteHistoryResponse.completed` and `processed_count` for operation progress;
+an absent `completed` is unknown, not complete.
 
-An unknown `change` case grants no access, settles no command, and advances no checkpoint. In binary Protobuf, skip it, process recognized siblings, and reconcile missing facts through the owning service. Even if all decoded entries have unknown cases, the list is nonempty: do not switch to the legacy handler. Strict ProtoJSON readers may reject the new `updates` field or an unknown case before applying any entry. Update those readers first or configure them to ignore unknown fields; do not enable new JSON fields for a strict reader that does not know them.
+An unknown `change` case grants no access, settles no command, and advances no
+checkpoint. In a binary Protobuf command reply, skip unknown cases, process
+recognized entries, and reconcile missing facts through the owning service.
+A nonempty list with only unknown cases provides no usable changes. Strict
+ProtoJSON readers may reject unknown fields before any entries can be applied.
+If the decoder is configured to ignore unknown fields, treat an unset `change`
+as unknown too.
 
-After BSR publication, pin consumers to the schema commit and matching generated bindings. When recompiling your own `.proto` files, import the file that owns each type. For example, `Message`, `Chat`, and `DraftMessage` are in `tinkle/v1/message_types.proto`, and `ConnectivityChanged` is in `tinkle/v1/application_updates.proto`. Their `tinkle.v1` names and wire fields are unchanged; the old service files do not publicly re-export them.
+When compiling your own `.proto` files, import the file that defines each type.
+For example, `Message`, `Chat`, and `DraftMessage` are in `tinkle/v1/message_types.proto`.
 
 ## What each recipient sees
 
@@ -55,9 +72,76 @@ For the same viewer and Daily, once `DailySeenChanged` or a snapshot establishes
 | Dialog and draft | `SetDraft`, `SetDialogPin`, and `MoveDialogToSpace` change the owner's projection. Match `draft_dialog_id` before comparing `draft_revision`; preserve the original pair for a conditional clear. Refetch across spaces after a move. |
 | Asynchronous operation | Compare status revisions only for the same actor, family, and original operation key. A hinted revision is reason to query, not proof of a transition. Duplicate receipts settle the same command once. |
 | Photos, packs, and files | A gallery or pack revision orders that collection; `asset_version` identifies an immutable asset version. `representation_revision` orders the output set for the exact source and main file, independently of authored content. |
-| Ephemeral state | Drop typing at its original expiry and discard connectivity and room-online samples on disconnect. `known = false` retracts prior knowledge; it does not mean offline. Deduplicate reaction presentation by actor and operation UUID; recovery never replays an animation. |
+| Ephemeral state | Drop typing at its original expiry and discard room-online samples on disconnect. Deduplicate reaction presentation by actor and operation UUID; recovery never replays an animation. |
 
 **MPSC example.** A client can enqueue RPC replies, independent updates, and recovery reads into one multiple-producer, single-consumer queue. The consumer owns the cache and pending-command map; queue order is arrival order, not freshness. Suppose Alice's send reply maps key `-7` to message `42` and carries body revision 2, while an edit for her view of `42` carries revision 3. In either arrival order, including duplicates, keep one row at revision 3 **and** settle `-7` once. Neither input advances the conversation cursor. If an invalidation arrives during a refresh, fetch again rather than letting the older response mark the cache clean.
+
+## Catch up on durable updates
+
+`UpdatesService` (`tinkle/v1/updates.proto`) replays retained, durable changes and
+refresh hints under the recipient's current authorization and disclosure rules.
+It does not replay per-user presence, typing, room-online samples, or transient
+effects such as reaction animations. An update is not an access grant; use the
+owning service for authoritative reads.
+
+On a new device or after reinstall, call `GetUpdateState` **before** making the
+authoritative reads that build the local view. The returned `UpdateState`
+contains an opaque `bytes checkpoint` that marks a starting cut, not a resource
+snapshot. Save the cut and the pending build together so a crash doesn't make
+an incomplete view appear current. The authoritative reads must cover state
+through the cut. Catch up from that cut after the reads to cover changes
+committed while the view was being built. On startup or reconnect with an
+existing local view, resume from the last durably applied checkpoint instead of
+taking a new baseline.
+
+Call `ListUpdates` with the checkpoint as `after_checkpoint` and a `limit`.
+Each round has a fixed upper boundary, so new changes do not keep the round
+open. Reuse the returned checkpoint unchanged: it carries the same boundary
+across partial results.
+
+| Result | Client action |
+| --- | --- |
+| `caught_up` (`UpdateState`) | Persist the returned checkpoint and end the round. It may advance past filtered changes even though no updates were returned. |
+| `complete` (`UpdateBatch`) | Apply the ordered `Update` entries, durably save `next_state`, and end the round. |
+| `partial` (`UpdateBatch`) | Apply the ordered `Update` entries, if any, durably save `next_state`, and continue the same round with its checkpoint. A bounded scan that only processed filtered positions can return an empty `partial`. |
+| `reset_required` (`UpdateResetRequired`) | Mark the recovery view stale and save the rebuild obligation with the replacement `baseline`. Rebuild through authoritative reads, then catch up strictly after the replacement cut. Do not silently jump to a newer checkpoint. |
+
+Use the domain's revision and duplicate-handling rules when entries overlap
+reads, live delivery, or a retried batch. Save `next_state` only once the batch's
+changes are durably applied, including any refresh obligations recorded for
+hints. If an update is unknown or cannot be applied, keep the previous
+checkpoint; upgrade the client or use a supported explicit recovery path.
+Do not skip that update and advance as if it had been filtered by the server.
+
+Applied progress belongs to the local installation and is scoped to the
+authorized recipient. It is not progress shared across devices, an object
+revision, an operation key, or a transport acknowledgment. Neither a live
+notification nor a command reply advances it.
+[Direct-message recovery](/schema/direct-bots-and-updates) has its own
+checkpoints and bot-work confirmations.
+
+Check that your server and client binding support these RPCs before relying on
+catch-up. Schema publication does not establish runtime availability.
+
+## Apply user presence snapshots
+
+`UsersService` (`tinkle/v1/users.proto`) returns viewer-filtered `UserPresence` in two places:
+
+| Read | Snapshot field |
+| --- | --- |
+| `GetUsers` | `User.UserData.presence` (tag `13`, in `tinkle/v1/common.proto`), populated only in `GetUsers` results. |
+| `GetUserComplete` | `GetUserCompleteResponse.presence` (flat field, tag `13`). |
+
+If either read returns a user without a presence snapshot, clear that viewer's
+previously cached status for the user. Omission means unavailable or withheld,
+never offline; an explicit `empty` status also means unknown. Other appearances
+of the shared `User` type do not carry presence and should not change the
+presence cache. Use `last_seen` only if it is explicitly returned on an `offline`
+snapshot; never infer it from a connection lease.
+
+Refresh per-user presence through these user reads. `ConnectionService.KeepAlive`
+observes channel liveness. `MessagesService.GetRoomOnlineCount` and
+`RoomOnlineCountChanged` report room aggregates, not per-user status.
 
 ## Recover the missing fact
 
@@ -70,4 +154,7 @@ For the same viewer and Daily, once `DailySeenChanged` or a snapshot establishes
 | Immediate file-backed send or album | Use `GetSendStatus` with the original target and key (any one member key recovers the ordered album mapping). Pending work is not a message. A successful identity receipt can outlive the visibility of the original body. |
 | Photo or asset mutation | Use `GetChatPhotoUpdate` with the original numeric operation ID, or `GetPhotoUpdate`, `GetProfilePhotoUpdate`, or `GetAssetChange` with the original request ID and required selectors. A status hint is not a receipt. Only durable `CANCELED` proves fencing; timeout, stopping observation, and requesting cancellation do not. See [File transfers](/schema/file-transfers) for retention and retry rules. |
 
-Recover unresolved commands on startup or reconnect even if neither reply nor update arrived. Refresh current state through its owner; do not infer an original outcome from a matching body, an absent row, or a transport acknowledgment. There is no durable update feed, global sequence, or replay cursor. `UpdatesService.ObserveConnectivity` is ephemeral presence only; `ReadUpdates` and `FollowUpdates` remain retired. Nothing in this schema guarantees runtime delivery.
+Recover unresolved commands by their original keys on startup or reconnect, even
+if neither the reply nor the update arrived. A catch-up round does not replace
+keyed command recovery. Refresh current state through its owner; do not infer an
+original outcome from a matching body, an absent row, or a transport acknowledgment.

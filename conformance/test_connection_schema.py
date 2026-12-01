@@ -166,7 +166,7 @@ class ConnectionSchemaTests(unittest.TestCase):
         """Pin recoverable enrollment RPCs and compact sign-in field tags."""
         service = self.files["tinkle/v1/auth.proto"]["service"][0]
         self.assertEqual([
-            "SendCode", "SignIn", "ResumeEnrollment", "ActivateEnrollment",
+            "SendCode", "SignIn", "SignInBot", "ResumeEnrollment", "ActivateEnrollment",
             "RotateEnrollment", "GetEnrollmentDisposition",
         ], [m["name"] for m in service["method"]])
         for method in service["method"]:
@@ -197,6 +197,14 @@ class ConnectionSchemaTests(unittest.TestCase):
         self.assertFalse(response.get("reservedRange"))
         self.assertFalse(response.get("reservedName"))
         self.assertNotIn("session_token", [f["name"] for f in response["field"]])
+        self.assert_fields("SignInBotRequest", [
+            ("bot_token", 1, "STRING", None), ("operation_id", 2, "STRING", None),
+            ("resume_secret", 3, "BYTES", None),
+        ])
+        self.assert_fields("SignInBotResponse", [
+            ("bot", 1, "MESSAGE", ".tinkle.v1.User"),
+            ("enrollment", 2, "MESSAGE", ".tinkle.v1.DeviceEnrollment"),
+        ])
 
     def test_enrollment_disposition_is_exact_and_negative_only(self):
         """Disposition exposes one retired-binding fact, not account authority."""
@@ -339,6 +347,9 @@ class ConnectionSchemaTests(unittest.TestCase):
                         "verificationId": "e6f64856-0caa-4b02-a329-061a872b30f0",
                         "operationId": "a280178a-0789-4924-9c51-9af9d74f3349",
                         "resumeSecret": base64.b64encode(bytes(range(32))).decode()}),
+            ("SignInBot", {"botToken": "  synthetic-test-token+/=  ",
+                           "operationId": self.enrollment()["operationId"],
+                           "resumeSecret": base64.b64encode(bytes(range(32))).decode()}),
         ]
         for method, request in fixtures:
             with self.subTest(method=method):
@@ -349,6 +360,7 @@ class ConnectionSchemaTests(unittest.TestCase):
                     "payload": base64.b64encode(encoded).decode(),
                 }
                 decoded = self.round_trip(wrapper, "InitConnectRequest")
+                self.assertEqual(wrapper, decoded)
                 nested = base64.b64decode(decoded["payload"])
                 self.assertEqual(encoded, nested)
                 self.assertEqual(request, json.loads(
@@ -357,12 +369,21 @@ class ConnectionSchemaTests(unittest.TestCase):
 
     def test_wrapped_response_preserves_typed_payload(self):
         """Initialization preserves the protected typed enrollment response."""
-        response = {"enrollment": self.enrollment(), "isNewUser": True}
-        encoded = self.convert(response, "SignInResponse").stdout
-        decoded = self.round_trip(
-            {"payload": base64.b64encode(encoded).decode()}, "InitConnectResponse",
-        )
-        self.assertEqual(encoded, base64.b64decode(decoded["payload"]))
+        enrollment = self.enrollment()
+        for name, response in (
+            ("SignInResponse", {"enrollment": enrollment, "isNewUser": True}),
+            ("SignInBotResponse", {"enrollment": enrollment, "bot": {"data": {
+                "id": enrollment["userId"], "name": "Fixture bot", "bot": True,
+            }}}),
+        ):
+            with self.subTest(message=name):
+                encoded = self.convert(response, name).stdout
+                decoded = self.round_trip(
+                    {"payload": base64.b64encode(encoded).decode()}, "InitConnectResponse",
+                )
+                nested = base64.b64decode(decoded["payload"])
+                self.assertEqual(encoded, nested)
+                self.assertEqual(response, json.loads(self.convert(nested, name, "binpb", "json").stdout))
 
     def enrollment(self):
         """Build a synthetic staged-key fixture with lossless uint64 epochs."""
