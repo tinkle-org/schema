@@ -124,7 +124,7 @@ service MessagesService {
   // StartBot starts a bot interaction with a start parameter. Human callers only.
   // Commit a direct start into message history before offering it to a direct
   // bot, whether or not it is connected. Delivery or confirmation does not
-  // grant DM rights; the recipient can grant them separately with AllowSendMessage.
+  // grant DM rights; the recipient can grant them separately with BotsService.AllowMessagesFrom.
   rpc StartBot(StartBotRequest) returns (StartBotResponse);
 
   // ---- Search (1 RPC) ----

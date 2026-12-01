@@ -8,37 +8,37 @@ option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
 
 // Refresh GetCommands for the exact authorized scope and language.
 message BotCommandsChanged {
-  // Bot whose commands changed.
+  // Bot whose command list changed.
   int64 bot_id = 1;
-  // Same selector as GetCommands; disclose only to authorized recipients.
+  // Same scope as GetCommands; disclose only to authorized recipients.
   BotCommandScope scope = 2;
   // Empty for the default language.
-  string lang_code = 3;
+  string language_tag = 3;
 }
 
-// Refresh GetMenuButton for this bot and menu scope. A private override must
+// Refresh GetLaunchTarget for this bot and selector. A private override must
 // not identify its subject to other users.
-message BotMenuChanged {
-  // Bot whose menu changed.
+message BotLaunchTargetChanged {
+  // Bot whose launch target changed.
   int64 bot_id = 1;
-  // Same selector as GetMenuButton: zero for the global menu.
+  // Same selector as GetLaunchTarget: zero for the global target.
   int64 user_id = 2;
 }
 
-// Refresh the bot profile with GetInfo, or its owner-visible username list
-// with GetOwnedBots. The hint carries no localized text or username list.
+// Refresh the bot profile with GetBotProfile, or its owner-visible username list
+// with ListOwnedBots. The hint carries no localized text or username list.
 message BotChanged {
   // Bot whose metadata changed.
   int64 bot_id = 1;
-  // Present for localized info (empty for default language); absent for usernames.
-  optional string lang_code = 2;
+  // Present for localized profile changes (empty for default language); absent for usernames.
+  optional string language_tag = 2;
 }
 
 // Refresh current permission state; this hint does not grant a permission.
 // Deliver a messaging grant change only to the human recipient who granted it;
-// that recipient may read CanSendMessage. Deliver changes to requested group or
+// that recipient may call CanMessageMe. Deliver changes to requested group or
 // broadcast defaults only to authorized owners and the bot itself. Both can
-// refresh GetInfo (bot_id=0 for bot-self); defaults grant no chat privileges.
+// refresh GetBotProfile (bot_id=0 for bot-self); requested scopes grant no chat privileges.
 message BotPermissionsChanged {
   // Bot whose permission projection should be refreshed.
   int64 bot_id = 1;

@@ -4,47 +4,47 @@ package tinkle.v1;
 
 option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
 
-// BotCommandScope defines the context in which commands are visible.
+// BotCommandScope selects who can see a bot's command list. It grants no permissions.
 message BotCommandScope {
-  // Scope variant — determines where commands are visible.
+  // Where and to whom the command list is shown.
   oneof scope {
-    // Commands visible in all chats (fallback default).
-    BotCommandScopeDefault scope_default = 1;
-    // Commands visible in all private chats with the bot.
-    BotCommandScopeAllPrivateChats all_private_chats = 2;
-    // Commands visible in all group chats.
-    BotCommandScopeAllGroupChats all_group_chats = 3;
-    // Commands visible to all group/channel administrators.
-    BotCommandScopeAllChatAdministrators all_chat_administrators = 4;
-    // Commands visible in a specific chat.
+    // Default list for all chats.
+    BotCommandScopeFallback fallback = 1;
+    // List for all direct chats with the bot.
+    BotCommandScopeDirectChats direct_chats = 2;
+    // List for all group chats.
+    BotCommandScopeGroupChats group_chats = 3;
+    // List for group and channel administrators.
+    BotCommandScopeChatAdministrators chat_administrators = 4;
+    // List for a specific chat.
     BotCommandScopeChat chat = 5;
-    // Commands visible to a specific user in a specific chat.
+    // List for a specific user in a specific chat.
     BotCommandScopeChatParticipant chat_participant = 6;
   }
 }
 
-// BotCommandScopeDefault targets all chats as the default fallback.
-message BotCommandScopeDefault {}
+// BotCommandScopeFallback selects the default command list for all chats.
+message BotCommandScopeFallback {}
 
-// BotCommandScopeAllPrivateChats targets all private chats with the bot.
-message BotCommandScopeAllPrivateChats {}
+// BotCommandScopeDirectChats selects all direct chats with the bot.
+message BotCommandScopeDirectChats {}
 
-// BotCommandScopeAllGroupChats targets all group chats.
-message BotCommandScopeAllGroupChats {}
+// BotCommandScopeGroupChats selects all group chats.
+message BotCommandScopeGroupChats {}
 
-// BotCommandScopeAllChatAdministrators targets all chat administrators.
-message BotCommandScopeAllChatAdministrators {}
+// BotCommandScopeChatAdministrators selects group and channel administrators.
+message BotCommandScopeChatAdministrators {}
 
-// BotCommandScopeChat targets a specific chat by ID.
+// BotCommandScopeChat selects a specific chat by ID.
 message BotCommandScopeChat {
-  // The chat to scope commands to. Must be > 0.
+  // The chat in which to show the command list. Must be > 0.
   int64 chat_id = 1;
 }
 
-// BotCommandScopeChatParticipant targets a specific user in a specific chat.
+// BotCommandScopeChatParticipant selects a specific user in a specific chat.
 message BotCommandScopeChatParticipant {
-  // The chat to scope commands to. Must be > 0.
+  // The chat in which to show the command list. Must be > 0.
   int64 chat_id = 1;
-  // The user to scope commands to. Must be > 0.
+  // The user who can see the command list in this chat. Must be > 0.
   int64 user_id = 2;
 }

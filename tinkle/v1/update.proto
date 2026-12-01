@@ -79,7 +79,7 @@ message Update {
     ProfilePhotoRepresentationChanged profile_photo_representation_changed = 46 [json_name = "profile_photo_representation_changed"];
     StickerAssetRepresentationChanged sticker_asset_representation_changed = 47 [json_name = "sticker_asset_representation_changed"];
     BotCommandsChanged bot_commands_changed = 48 [json_name = "bot_commands_changed"];
-    BotMenuChanged bot_menu_changed = 49 [json_name = "bot_menu_changed"];
+    BotLaunchTargetChanged bot_launch_target_changed = 49 [json_name = "bot_launch_target_changed"];
     BotChanged bot_changed = 50 [json_name = "bot_changed"];
     BotPermissionsChanged bot_permissions_changed = 51 [json_name = "bot_permissions_changed"];
     TypingChanged typing_changed = 52 [json_name = "typing_changed"];

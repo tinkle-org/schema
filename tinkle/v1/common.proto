@@ -206,7 +206,7 @@ message EmptyStatus {}
 // =============================================================================
 
 // ChatAdminScopes represents granular admin permission scopes for chats and channels.
-// Used across bot management, channel admin, and bot API services.
+// Used for bot management and chat administration.
 message ChatAdminScopes {
   // Change chat title, photo, and settings.
   bool change_info = 1;

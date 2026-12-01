@@ -12,32 +12,66 @@ the bot sees `target.user_id = Alice` and `from_id = Alice`. It does not see
 Alice's send receipt, idempotency key, or private account state. The owner of
 the bot does not receive the bot's updates merely by owning it.
 
-Direct bots [sign in with `AuthService.SignInBot`](/schema/device-enrollment#sign-in-as-a-bot)
-and use the ordinary active-session key lifecycle. They do not call the
-external [`BotApiService`](/schema/reference/services/bot-api) or configure a
-webhook to use this contract. The schema defines payloads and behavior; a
-supported libtinkle build and a server recovery provider are required.
+To run a direct bot, [sign in with `AuthService.SignInBot`](/schema/device-enrollment#sign-in-as-a-bot)
+and activate the enrolled key. Open and initialize a fresh Returning connection
+before using the shared methods below. For incoming text DMs,
+[negotiate recovery](#runtime-binding) with a supported client binding and
+server recovery provider.
 
 ## Shared RPC permissions
 
+On Returning, the server derives the bot's identity from its ACTIVE session.
+The bot acts only as itself. Only the following methods are available to direct
+bots; wrapping a call in `InitConnect` does not change its authorization rules.
+Sign-in, enrollment recovery, and activation have separate Bootstrap prerequisites.
+
 | Method | Direct bot policy |
 | --- | --- |
-| `ConnectionService.InitConnect`, `KeepAlive` | Initialize client labels and keep the authenticated channel live. No human presence lease. A wrapped target must independently allow bots. |
-| `AuthService.RotateEnrollment`, `AccountService.Logout` | Rotate or retire the bot's current session. Recovery and activation use their separate Bootstrap prerequisites. |
-| [`MessagesService.SendMessage`](/schema/reference/methods/messages/send-message) | Send immediate text to a human recipient who has granted this bot permission. Recheck blocks and DM authorization. No room sends, bot-to-bot sends, scheduling, or draft clearing. Reuse the same input and idempotency key on an uncertain reply. |
+| `ConnectionService.InitConnect`, `ConnectionService.KeepAlive` | Initialize client labels and report channel liveness without renewing a human presence lease. |
+| `AuthService.RotateEnrollment`, `AccountService.Logout` | Stage a replacement key for the current bot session or retire that session. |
+| [`MessagesService.SendMessage`](/schema/reference/methods/messages/send-message) | Send immediate text to a human recipient who has granted this bot permission. Recheck blocks and DM authorization before the send takes effect. No room sends, bot-to-bot sends, scheduling, or draft clearing. Reuse the same input and idempotency key on an uncertain reply. |
 | [`MessagesService.GetMessages`](/schema/reference/methods/messages/get-messages) | Look up exact IDs in a currently readable DM. A known ID or previous update gives no access. |
-| `BotsService` commands, menu, info and requested admin defaults | Manage the authenticated bot with `bot_id = 0`. Menu access is global only for bot-self. Human owners can manage a positive owned bot ID, including user-specific menu overrides. Requested admin defaults grant no privileges. |
-| `StartBot`, `CanSendMessage`, `AllowSendMessage` | Human recipient actions. A grant must exist before the bot replies; neither delivery nor recovery confirmation confers it. |
-| `GetOwnedBots`, bot username and runtime session management | Human-owner only. No access to the bot's message stream by ownership. |
-| `RegisterPush`, `UnregisterPush`, `GetDialogs`, `GetHistory` | Human only. Bot recovery does not depend on these methods or on general history/search. |
+| `BotsService.SetCommands`, `GetCommands`, `ClearCommands` | [Manage one command list](#manage-command-lists) for an exact `scope` and `language_tag`. |
+| `BotsService.SetLaunchTarget`, `GetLaunchTarget` | Use `user_id = 0` for the global launch target. Only the human owner can set or read a per-user override. The `BotLaunchTarget.command_list` case (`BotLaunchTargetCommandList`) opens the bot's command list. |
+| `BotsService.SetRequestedGroupScopes`, `SetRequestedBroadcastScopes` | Set the admin scopes requested when the bot is added to a group or broadcast channel. Requested scopes grant no chat privileges. |
+| `BotsService.UpdateBotProfile`, `GetBotProfile` | Update or read localized profile text. `GetBotProfile` also returns requested group and broadcast scopes for authorized callers, independent of language. |
 
-Everything else is denied to direct bots unless expressly enabled. The shared
-send-media, editing, deletion, typing, and file RPCs are not enabled for bots by
-this contract. Nor does it enable callbacks, inline queries, or the custom JSON
-bridge. Device push is separate from live updates: never register an OS or web
-push binding for a bot or enqueue or dispatch a push to one, even if a stale
-binding exists. A bot's reply may notify a registered human under that human's
-settings. A push notification is not recovery progress.
+For the listed [`BotsService`](/schema/reference/services/bots) methods, use
+`bot_id = 0` to select the authenticated bot. A human owner can call the same
+methods with a positive ID for a bot they own. See
+[bot refresh hints](/schema/applying-updates#refresh-bot-settings-and-permissions)
+for how to refresh each setting under the right caller and selector.
+
+### Manage command lists
+
+Use [`BotCommandScope`](/schema/reference/messages/BotCommandScope) to select
+who can see the list, such as `direct_chats` for all direct chats with the bot.
+The scope grants no permissions. Use `language_tag = ""` for the default language.
+
+`SetCommands` replaces the entire list for that exact scope and language with
+the supplied `commands` (up to 100 entries). For `/help`, use `help` in
+`BotCommand.name`, without the leading slash. `GetCommands` returns the selected
+list in `commands`. To clear that list, pass an empty `commands` list to
+`SetCommands` or call `ClearCommands` with the same selectors.
+
+### Actions reserved for humans
+
+- **Start an interaction and grant consent.** `MessagesService.StartBot` is
+  human-only. The authenticated human recipient uses `BotsService.CanMessageMe`
+  to check whether the selected bot can message them and
+  `BotsService.AllowMessagesFrom` to grant that bot permission. The bot and its
+  owner cannot check or grant consent on the recipient's behalf. Starting the
+  interaction, receiving a message, or confirming recovery does not grant
+  permission. A grant does not override blocks or other current DM restrictions.
+- **Manage an owned bot.** `BotsService.ListOwnedBots`, `SetUsernameActive`,
+  `SetUsernameOrder`, `GetBotSessions`, and `RevokeBotSession` are reserved for
+  human owners. Ownership does not allow the owner to act as the bot or receive
+  its updates.
+- **Read dialog history or manage device push.** The `MessagesService` methods
+  `GetDialogs` and `GetHistory` and the `AccountService` methods `RegisterPush`
+  and `UnregisterPush` are human-only. Never enqueue or dispatch OS or web push
+  to a bot, even if a stale binding exists. A bot's DM may notify a registered
+  human under that human's settings. Push notifications do not advance recovery.
 
 ## Recover incoming DMs
 
@@ -119,7 +153,7 @@ deduplicated work record (bot) in the same durable operation as the checkpoint,
 then confirm. Deduplicate by recipient,
 target, and message ID; a fresher body revision does not create another arrival.
 Use the local durable checkpoint after a lost confirmation. Do not confirm at
-socket receipt, decode, or in-memory callback. A bot that responds should
+socket receipt, decode, or in-memory processing. A bot that responds should
 persist the reply intent and original send key before calling `SendMessage`.
 This gives at-least-once delivery of eligible retained events, not exactly-once
 effects in an external system. A sender-private outcome still uses its own
@@ -127,18 +161,19 @@ operation recovery contract.
 
 ## Runtime binding
 
-Syntra provides the optional [update-recovery profile](https://github.com/tinkle-org/syntra/blob/main/specifications/recovery.md)
-for negotiation, ordered replay, baseline transfer, and durable confirmation.
+Negotiate a recovery profile for the incoming DM stream that supports ordered
+replay, baseline transfer, and durable confirmation.
 The binding must select the application payload version explicitly and route
 ordinary notifications and recovery traffic without guessing from decode
 success. A client must not report durable DM recovery ready if the profile or
-stream is unavailable. The server owns retained events and authorization;
-libtinkle owns reconnect and validation. A live `Update` with `message_added`
-outside the recovery stream can update a human projection, but cannot advance
-recovery progress or admit durable bot work. Merge overlap by message identity;
-do not take an older body over a newer one or let a late add undo a terminal
-removal. This delivery path does not require a webhook; do not dispatch the same
-bot work to a webhook.
+stream is unavailable. The server owns retained events and authorization; the
+client handles reconnect and validates entries before applying them.
+
+A live `Update` with `message_added` outside the recovery stream can update a
+human projection, but cannot advance recovery progress or admit durable bot
+work. Merge overlap by message identity; do not take an older body over a newer
+one or let a late add undo a terminal removal.
+
 This binding is independent of the public [durable update catch-up RPCs](/schema/applying-updates#catch-up-on-durable-updates).
 `UpdatesService` checkpoints do not advance DM recovery, confirm bot work, or
 replace profile negotiation.

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import unittest
 
+from bot_management_contract import project_bot_management
 from test_contract_completion import FIELD_NAMES, RPC_NAMES
 from test_files_schema import reset_descriptor_numbers, run_buf
 from test_thumbnail_schema import THUMBNAILS
@@ -20,8 +21,8 @@ from update_contract import (CALL_METHODS, CASE_FILES, DIRECT_BOT_METHOD_ADDITIO
 # (FilesService plus shared media metadata/attributes/thumbnails). The
 # declaration sets cover (1) the reconciliation additions, (2) the
 # PeerInput → Target rename touching common/messages/contacts, and (3) the
-# *Source media-construction renames touching messages/bot_api/channels plus
-# the additive Photo/Document/UserPhoto/StickerView and bot send-request
+# *Source media-construction renames touching messages/channels plus
+# the additive Photo/Document/UserPhoto/StickerView
 # changes. Anything else drifting from origin/main fails the suite. Trim
 # entries on branches that touch other files, and drop entries once included
 # in origin/main.
@@ -39,7 +40,7 @@ CHANGED_DECLARATIONS = {
     # The exact update inventory is pinned by test_update_contract_schema.py.
     "tinkle.v1.Update",
     "tinkle.v1.SetDraftRequest", "tinkle.v1.SetDialogPinRequest", "tinkle.v1.MoveDialogToSpaceRequest",
-    "tinkle.v1.OwnedBot", "tinkle.v1.GetInfoResponse",
+    "tinkle.v1.OwnedBot",
     "tinkle.v1.MessageRemoval", "tinkle.v1.MessageRemovalScope", "tinkle.v1.ReadScope",
     # Session review additions are pinned by test_account_schema.py; all other
     # account declarations remain in the baseline comparison.
@@ -97,7 +98,6 @@ CHANGED_DECLARATIONS = {
     "tinkle.v1.InputPoll",
     "tinkle.v1.PhotoInput",
     "tinkle.v1.SingleMediaInput",
-    "tinkle.v1.InputMedia",
     # *Source renames and typed media additions: names introduced by the branch.
     "tinkle.v1.MediaSource",
     "tinkle.v1.PhotoSource",
@@ -111,24 +111,15 @@ CHANGED_DECLARATIONS = {
     "tinkle.v1.StickerSource",
     "tinkle.v1.ChatPhotoSource",
     "tinkle.v1.SingleMediaSource",
-    "tinkle.v1.BotMediaSource",
     "tinkle.v1.MediaAttribute",
     "tinkle.v1.AnimatedAttribute",
-    # Canonical file references, metadata, thumbnails, and typed bot
-    # alternatives extending the declarations below.
+    # Canonical file references, metadata, and thumbnails.
     "tinkle.v1.Photo",
     "tinkle.v1.Document",
     "tinkle.v1.UserPhoto",
     "tinkle.v1.StickerView",
     "tinkle.v1.EditChatPhotoRequest",
     "tinkle.v1.EditPhotoRequest",
-    "tinkle.v1.SendPhotoRequest",
-    "tinkle.v1.SendDocumentRequest",
-    "tinkle.v1.SendVideoRequest",
-    "tinkle.v1.SendAudioRequest",
-    "tinkle.v1.SendVoiceRequest",
-    "tinkle.v1.SendStickerRequest",
-    "tinkle.v1.EditMessageMediaRequest",
     # Additive messaging/media-authoring contract, pinned by
     # test_messaging_media_schema.py and test_files_schema.py.
     "tinkle.v1.MessageScheduledState",
@@ -307,7 +298,6 @@ RENAMED_TYPE_NAMES = {
     ".tinkle.v1.InputPoll": ".tinkle.v1.PollSource",
     ".tinkle.v1.PhotoInput": ".tinkle.v1.ChatPhotoSource",
     ".tinkle.v1.SingleMediaInput": ".tinkle.v1.SingleMediaSource",
-    ".tinkle.v1.InputMedia": ".tinkle.v1.BotMediaSource",
 }
 REPLACED_FILES = {"tinkle/v1/realtime.proto"}
 
@@ -346,7 +336,7 @@ class SchemaBaselineTests(unittest.TestCase):
             )
             images[label] = json.loads(result.stdout)
         cls.current = declarations(images["current"])
-        cls.baseline = declarations(images["baseline"])
+        cls.baseline = declarations(project_bot_management(images["baseline"]))
 
     def test_unrelated_contracts_are_unchanged(self):
         for kind in self.baseline:

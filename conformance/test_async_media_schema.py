@@ -6,6 +6,7 @@ import re
 import unittest
 
 import test_files_schema as files
+from bot_management_contract import project_bot_management
 from test_thumbnail_schema import THUMBNAILS
 from update_contract import (DIRECT_BOT_METHOD_ADDITIONS, NEW_SERVICE_METHODS, RETIRED_PRESENCE_TYPES,
                              UPDATE_RESPONSES, current_filename)
@@ -36,9 +37,9 @@ class AsyncMediaSchemaTests(files.BufSchemaTestCase):
 
     def test_existing_fields_enums_and_methods_are_preserved(self):
         """Allow exact removals and a global tag reset, not name/type/presence drift."""
-        baseline = json.loads(files.run_buf(
+        baseline = project_bot_management(json.loads(files.run_buf(
             "build", ".git#ref=" + BASELINE_REVISION, "--exclude-source-info",
-            "--as-file-descriptor-set", "-o", "-#format=json").stdout)
+            "--as-file-descriptor-set", "-o", "-#format=json").stdout))
         old_services = {"tinkle.v1." + s["name"] for p in baseline["file"]
                         if p["name"].startswith("tinkle/") for s in p.get("service", [])}
         old_services.discard("tinkle.v1.UpdatesService")

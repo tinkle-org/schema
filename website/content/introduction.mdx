@@ -58,8 +58,7 @@ current authorization before presence-lease effects. Duplicate sequences do not
 renew a lease; runtime bindings own scheduling and deadlines. See
 [Connection Initialization](/schema/connection-initialization) for validation,
 authorization, replacement semantics, and persistent versus request-scoped
-binding requirements. Runtime bindings and Chorus adapters for this contract
-are not implemented here; the schema does not establish runtime availability.
+binding requirements. Check your deployment and runtime binding for support.
 
 [`files.proto`](https://github.com/tinkle-org/schema/blob/main/tinkle/v1/files.proto)
 defines `FilesService` — resumable upload sessions, authoritative status,

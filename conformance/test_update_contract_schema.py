@@ -5,6 +5,7 @@ import re
 import unittest
 
 import test_files_schema as files
+from bot_management_contract import project_bot_management
 from test_updates_schema import declarations
 from update_contract import (BASELINE, CALL_METHODS, CASE_FILES, COMMANDS_WITHOUT_UPDATES,
                              DIRECT_MESSAGE_RECOVERY_FILE, NEW_SERVICE_METHODS, PRE_CALL_BASELINE,
@@ -41,7 +42,7 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
         cls.baseline_path = cls.image_path.with_name("before-updates.json")
         files.run_buf("build", ".git#ref=" + BASELINE, "--exclude-source-info",
                       "--as-file-descriptor-set", "-o", str(cls.baseline_path))
-        cls.before = declarations(json.loads(cls.baseline_path.read_bytes()))
+        cls.before = declarations(project_bot_management(json.loads(cls.baseline_path.read_bytes())))
         cls.pre_call_path = cls.image_path.with_name("before-calls.json")
         files.run_buf("build", ".git#ref=" + PRE_CALL_BASELINE, "--exclude-source-info",
                       "--as-file-descriptor-set", "-o", str(cls.pre_call_path))
@@ -50,7 +51,7 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
         cls.current = declarations(current)
 
     def test_only_planned_fields_appended_since_pre_call_baseline(self):
-        before = declarations(json.loads(self.pre_call_path.read_bytes()))
+        before = declarations(project_bot_management(json.loads(self.pre_call_path.read_bytes())))
         for kind in ("message", "enum"):
             for name, (old_path, old) in before[kind].items():
                 if name in RETIRED_PRESENCE_TYPES:
@@ -80,7 +81,7 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
                         expected["field"] = [*fields, self.updates_field(len(fields) + 1)]
                     elif short == "Message":
                         expected["field"] = [*fields, CALL_SUMMARY_FIELD]
-                    elif short in ("GetInfoResponse", "OwnedBot"):
+                    elif short in ("GetBotProfileResponse", "OwnedBot"):
                         # Additional fields are pinned by the bot recovery check below.
                         current = dict(current, field=current["field"][:len(fields)])
                     self.assertEqual(with_user_presence(name, with_social_fields(expected)), current)
@@ -108,15 +109,17 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
         """Review commands by service/method, not just messages whose names end in Response."""
         outputs = []
         without_updates = set()
-        reads = ("Get", "List", "Search", "BatchGet", "Check", "CanSend", "Validate")
+        reads = ("Get", "List", "Search", "BatchGet", "Check", "Validate")
         for _, service in self.current["service"].values():
             for method in service["method"]:
+                handler = (service["name"], method["name"])
+                is_read = method["name"].startswith(reads) or handler == ("BotsService", "CanMessageMe")
                 output = method["outputType"].removeprefix(".tinkle.v1.")
                 if output in UPDATE_RESPONSES:
-                    self.assertFalse(method["name"].startswith(reads), method["name"])
+                    self.assertFalse(is_read, handler)
                     outputs.append(output)
-                elif not method["name"].startswith(reads):
-                    without_updates.add((service["name"], method["name"]))
+                elif not is_read:
+                    without_updates.add(handler)
         self.assertCountEqual(UPDATE_RESPONSES, outputs)
         self.assertEqual({(service, method) for service, methods in COMMANDS_WITHOUT_UPDATES.items()
                           for method in methods.split()}, without_updates)
@@ -245,16 +248,16 @@ class UpdateContractSchemaTests(files.BufSchemaTestCase):
                                             result, check=False).returncode)
 
     def test_bot_recovery_projections(self):
-        self.assert_fields("GetInfoResponse", [
-            ("info", 1, "MESSAGE", "BotInfo", False, False),
-            ("group_default_admin_scopes", 2, "MESSAGE", "ChatAdminScopes", False, False),
-            ("broadcast_default_admin_scopes", 3, "MESSAGE", "ChatAdminScopes", False, False)])
+        self.assert_fields("GetBotProfileResponse", [
+            ("profile", 1, "MESSAGE", "LocalizedBotProfile", False, False),
+            ("requested_group_scopes", 2, "MESSAGE", "ChatAdminScopes", False, False),
+            ("requested_broadcast_scopes", 3, "MESSAGE", "ChatAdminScopes", False, False)])
         self.assertEqual(("active_usernames", 4, "LABEL_REPEATED", "TYPE_STRING"),
                          tuple(self.descriptor("OwnedBot")["field"][3][k]
                                for k in ("name", "number", "label", "type")))
         self.assertEqual(4, len(self.descriptor("OwnedBot")["field"]))
-        known_empty = {"groupDefaultAdminScopes": {}, "broadcastDefaultAdminScopes": {}}
-        self.assertEqual(known_empty, self.round_trip(known_empty, "GetInfoResponse"))
+        known_empty = {"requestedGroupScopes": {}, "requestedBroadcastScopes": {}}
+        self.assertEqual(known_empty, self.round_trip(known_empty, "GetBotProfileResponse"))
 
     def test_bot_owner_session_shapes_and_round_trips(self):
         """Pin credential-free session descriptors and codec carriage, not ownership checks."""

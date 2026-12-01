@@ -2,7 +2,6 @@ syntax = "proto3";
 
 package tinkle.v1;
 
-import "google/protobuf/struct.proto";
 import "google/protobuf/timestamp.proto";
 import "tinkle/v1/bot_types.proto";
 import "tinkle/v1/common.proto";
@@ -10,7 +9,7 @@ import "tinkle/v1/update.proto";
 
 option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
 
-// BotsService provides bot management for human owners and limited bot-self access.
+// BotsService manages bot settings, ownership, runtime sessions, and direct-message consent.
 // Caller identity comes from trusted session context. Human callers need an
 // active device-key-authenticated session. Bot-self calls require an active
 // authenticated bot runtime session and are limited to the methods marked below.
@@ -19,77 +18,77 @@ option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
 // Ownership permits management only; it does not authenticate the owner as the bot.
 service BotsService {
   // ============================================================================
-  // Bot Commands
+  // Commands
   // ============================================================================
 
-  // SetCommands sets the list of commands for a bot in a given scope and language.
-  // Max 100 commands per scope. An empty list clears commands (equivalent to ResetCommands).
+  // SetCommands replaces the whole command list for one scope and language.
+  // At most 100 commands per list. An empty list clears the selected list.
   // Available to the human owner and to the bot itself.
   rpc SetCommands(SetCommandsRequest) returns (SetCommandsResponse);
 
-  // GetCommands retrieves the current command list for a bot in a given scope and language.
+  // GetCommands retrieves the command list for one scope and language.
   // Available to the human owner and to the bot itself.
   rpc GetCommands(GetCommandsRequest) returns (GetCommandsResponse);
 
-  // ResetCommands clears all commands for a bot in a given scope and language.
+  // ClearCommands clears the command list for one scope and language.
   // Available to the human owner and to the bot itself.
-  rpc ResetCommands(ResetCommandsRequest) returns (ResetCommandsResponse);
+  rpc ClearCommands(ClearCommandsRequest) returns (ClearCommandsResponse);
 
   // ============================================================================
-  // Menu Button
+  // Launch Target
   // ============================================================================
 
-  // SetMenuButton sets a bot's global menu (user_id=0) or a per-user override.
-  // Human owners can set either; the bot itself can set only the global menu.
-  rpc SetMenuButton(SetMenuButtonRequest) returns (SetMenuButtonResponse);
+  // SetLaunchTarget sets what opens from a bot chat, either globally (user_id=0)
+  // or for one user. The bot itself can set only the global target.
+  rpc SetLaunchTarget(SetLaunchTargetRequest) returns (SetLaunchTargetResponse);
 
-  // GetMenuButton retrieves a bot's global menu (user_id=0) or a per-user override.
-  // Human owners can read either; the bot itself can read only the global menu.
-  rpc GetMenuButton(GetMenuButtonRequest) returns (GetMenuButtonResponse);
+  // GetLaunchTarget retrieves the global target (user_id=0) or a per-user override.
+  // The bot itself can read only the global target.
+  rpc GetLaunchTarget(GetLaunchTargetRequest) returns (GetLaunchTargetResponse);
 
   // ============================================================================
-  // Default Admin Scopes
+  // Requested Admin Scopes
   // ============================================================================
 
-  // SetGroupDefaultAdminScopes sets the default admin scopes requested when the bot is added to groups.
+  // SetRequestedGroupScopes sets the admin scopes requested when the bot is added to groups.
   // Available to the human owner and to the bot itself.
-  rpc SetGroupDefaultAdminScopes(SetGroupDefaultAdminScopesRequest) returns (SetGroupDefaultAdminScopesResponse);
+  rpc SetRequestedGroupScopes(SetRequestedGroupScopesRequest) returns (SetRequestedGroupScopesResponse);
 
-  // SetBroadcastDefaultAdminScopes sets the default admin scopes requested when the bot is added to broadcast channels.
+  // SetRequestedBroadcastScopes sets the admin scopes requested when the bot is added to broadcast channels.
   // Available to the human owner and to the bot itself.
-  rpc SetBroadcastDefaultAdminScopes(SetBroadcastDefaultAdminScopesRequest) returns (SetBroadcastDefaultAdminScopesResponse);
+  rpc SetRequestedBroadcastScopes(SetRequestedBroadcastScopesRequest) returns (SetRequestedBroadcastScopesResponse);
 
   // ============================================================================
-  // Bot Info & Profile
+  // Localized Profile
   // ============================================================================
 
-  // SetInfo sets localized bot info (name, about, description).
-  // At least one of name, about, or description must be provided.
+  // UpdateBotProfile updates the localized display name, profile summary, or start screen description.
+  // At least one of those fields must be provided.
   // Available to the human owner and to the bot itself.
-  rpc SetInfo(SetInfoRequest) returns (SetInfoResponse);
+  rpc UpdateBotProfile(UpdateBotProfileRequest) returns (UpdateBotProfileResponse);
 
-  // GetInfo retrieves bot info (name, about, description) for a given language.
+  // GetBotProfile retrieves the bot's profile for one language and its requested admin scopes.
   // Available to the human owner and to the bot itself.
-  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+  rpc GetBotProfile(GetBotProfileRequest) returns (GetBotProfileResponse);
 
   // ============================================================================
   // Username Management
   // ============================================================================
 
-  // ToggleUsername activates or deactivates a username associated with the bot.
-  // Human owner only. Toggling to the current state returns success.
-  rpc ToggleUsername(ToggleUsernameRequest) returns (ToggleUsernameResponse);
+  // SetUsernameActive activates or deactivates a username associated with the bot.
+  // Human owner only. Setting the current state returns success.
+  rpc SetUsernameActive(SetUsernameActiveRequest) returns (SetUsernameActiveResponse);
 
-  // ReorderUsernames reorders the active usernames of the bot.
+  // SetUsernameOrder sets the display order of the bot's active usernames.
   // Human owner only. The list must exactly match the set of active usernames.
-  rpc ReorderUsernames(ReorderUsernamesRequest) returns (ReorderUsernamesResponse);
+  rpc SetUsernameOrder(SetUsernameOrderRequest) returns (SetUsernameOrderResponse);
 
   // ============================================================================
   // Owned Bots
   // ============================================================================
 
-  // GetOwnedBots retrieves bots owned by the authenticated human caller.
-  rpc GetOwnedBots(GetOwnedBotsRequest) returns (GetOwnedBotsResponse);
+  // ListOwnedBots lists bots owned by the authenticated human caller.
+  rpc ListOwnedBots(ListOwnedBotsRequest) returns (ListOwnedBotsResponse);
 
   // GetBotSessions returns a complete, consistent snapshot of one bot's active
   // runtime sessions. This list is separate from human device sessions and
@@ -121,79 +120,66 @@ service BotsService {
   // Messaging Permissions
   // ============================================================================
 
-  // CanSendMessage checks a bot's permission to message the authenticated human
+  // CanMessageMe checks whether the selected bot can send a DM to the authenticated human
   // recipient. Neither the bot itself nor its owner acting for the bot can query
   // another recipient's grant.
-  rpc CanSendMessage(CanSendMessageRequest) returns (CanSendMessageResponse);
+  rpc CanMessageMe(CanMessageMeRequest) returns (CanMessageMeResponse);
 
-  // AllowSendMessage grants a bot permission to message the authenticated human recipient.
+  // AllowMessagesFrom grants the selected bot permission to DM the authenticated human recipient.
   // Only that recipient can grant permission; bots cannot grant it to themselves.
   // A grant does not override a block or other current DM restrictions.
   // One-way grant; no revocation RPC exists.
-  rpc AllowSendMessage(AllowSendMessageRequest) returns (AllowSendMessageResponse);
-
-  // ============================================================================
-  // Custom Requests
-  // ============================================================================
-
-  // SendCustomRequest forwards a custom JSON request to the bot backend.
-  // Reserved for separately authorized privileged routing; not exposed to
-  // direct bots or ordinary consumers, including human owners.
-  rpc SendCustomRequest(SendCustomRequestRequest) returns (SendCustomRequestResponse);
-
-  // AnswerWebhookQuery responds to an incoming webhook query from the bot backend.
-  // Reserved for separately authorized privileged routing; not exposed to
-  // direct bots or ordinary consumers, including human owners.
-  rpc AnswerWebhookQuery(AnswerWebhookQueryRequest) returns (AnswerWebhookQueryResponse);
+  rpc AllowMessagesFrom(AllowMessagesFromRequest) returns (AllowMessagesFromResponse);
 }
 
 // ============================================================================
 // Shared Types
 // ============================================================================
 
-// BotCommand is a single command entry with a command string and description.
+// BotCommand describes an instruction a user can send to a bot, such as /help.
 message BotCommand {
-  // Command string (1-32 chars, lowercase alphanumeric + underscores, no leading slash).
-  string command = 1;
-  // Human-readable description of the command (3-256 chars).
+  // Command name without the leading slash (e.g., "help" for /help).
+  // Use 1-32 lowercase letters, digits, or underscores.
+  string name = 1;
+  // Human-readable description of what the command does (3-256 chars).
   string description = 2;
 }
 
-// BotMenuButton defines the bot's menu button configuration.
-message BotMenuButton {
-  // Button type variant.
-  oneof button {
+// BotLaunchTarget defines what opens from a bot chat.
+message BotLaunchTarget {
+  // Destination presented to the user.
+  oneof target {
     // Platform default behavior.
-    BotMenuButtonDefault button_default = 1;
+    BotLaunchTargetDefault platform_default = 1;
     // Opens the bot's command list.
-    BotMenuButtonCommands button_commands = 2;
-    // Opens a mini app with the given text and URL.
-    BotMenuButtonMiniApp button_mini_app = 3;
+    BotLaunchTargetCommandList command_list = 2;
+    // Opens a mini app with the given label and URL.
+    BotLaunchTargetMiniApp mini_app = 3;
   }
 }
 
-// BotMenuButtonDefault uses the platform default menu button behavior.
-message BotMenuButtonDefault {}
+// BotLaunchTargetDefault uses the platform's default launch behavior.
+message BotLaunchTargetDefault {}
 
-// BotMenuButtonCommands shows the bot's command list when tapped.
-message BotMenuButtonCommands {}
+// BotLaunchTargetCommandList opens the bot's command list.
+message BotLaunchTargetCommandList {}
 
-// BotMenuButtonMiniApp opens a mini app when tapped.
-message BotMenuButtonMiniApp {
-  // Button label text (1-64 chars).
-  string text = 1;
+// BotLaunchTargetMiniApp opens a mini app.
+message BotLaunchTargetMiniApp {
+  // Label shown to the user (1-64 chars).
+  string label = 1;
   // HTTPS URL to the mini app.
   string url = 2;
 }
 
-// BotInfo contains localized bot metadata.
-message BotInfo {
+// LocalizedBotProfile contains the profile text for one language.
+message LocalizedBotProfile {
   // Bot display name for the given language.
-  string name = 1;
+  string display_name = 1;
   // Short description shown in the bot's profile.
-  string about = 2;
+  string profile_summary = 2;
   // Long description shown on the bot's start screen.
-  string description = 3;
+  string start_screen_description = 3;
 }
 
 // OwnedBot is a summary of a bot owned by the authenticated user.
@@ -209,129 +195,129 @@ message OwnedBot {
 }
 
 // ============================================================================
-// Bot Commands Messages
+// Command List Messages
 // ============================================================================
 
-// SetCommandsRequest sets commands for a bot in a given scope and language.
+// SetCommandsRequest supplies the full command list for one scope and language.
 message SetCommandsRequest {
   // Positive owned bot ID for a human owner; must be zero for bot-self calls.
   int64 bot_id = 1;
-  // Scope in which commands are visible.
+  // Scope that determines who can see the command list.
   BotCommandScope scope = 2;
   // IETF language tag (e.g., "en", "es"). Empty string for default language.
-  string lang_code = 3;
-  // List of commands to set. Max 100 per scope. Empty list clears commands.
+  string language_tag = 3;
+  // At most 100 commands. An empty list clears the selected list.
   repeated BotCommand commands = 4;
 }
 
-// SetCommandsResponse contains the result of the set commands operation.
+// SetCommandsResponse reports the outcome of replacing a command list.
 message SetCommandsResponse {
   // Whether the operation succeeded.
   bool success = 1;
-  // Changes for the committed scope and language.
+  // Changes for the selected scope and language.
   repeated Update updates = 2;
 }
 
-// GetCommandsRequest retrieves commands for a bot in a given scope and language.
+// GetCommandsRequest selects a command list by scope and language.
 message GetCommandsRequest {
   // Positive owned bot ID for a human owner; must be zero for bot-self calls.
   int64 bot_id = 1;
-  // Scope to retrieve commands from.
+  // Scope of the requested command list.
   BotCommandScope scope = 2;
   // IETF language tag. Empty string for default language.
-  string lang_code = 3;
+  string language_tag = 3;
 }
 
-// GetCommandsResponse contains the command list for the requested scope.
+// GetCommandsResponse contains the selected command list.
 message GetCommandsResponse {
-  // Commands for the requested scope and language.
+  // Commands for the selected scope and language.
   repeated BotCommand commands = 1;
 }
 
-// ResetCommandsRequest clears all commands for a bot in a given scope and language.
-message ResetCommandsRequest {
+// ClearCommandsRequest selects a command list to clear by scope and language.
+message ClearCommandsRequest {
   // Positive owned bot ID for a human owner; must be zero for bot-self calls.
   int64 bot_id = 1;
-  // Scope to clear commands from.
+  // Scope of the command list to clear.
   BotCommandScope scope = 2;
   // IETF language tag. Empty string for default language.
-  string lang_code = 3;
+  string language_tag = 3;
 }
 
-// ResetCommandsResponse contains the result of the reset commands operation.
-message ResetCommandsResponse {
+// ClearCommandsResponse reports the outcome of clearing a command list.
+message ClearCommandsResponse {
   // Whether the operation succeeded.
   bool success = 1;
-  // Changes for the committed scope and language.
+  // Changes for the selected scope and language.
   repeated Update updates = 2;
 }
 
 // ============================================================================
-// Menu Button Messages
+// Launch Target Messages
 // ============================================================================
 
-// SetMenuButtonRequest sets the menu button for a bot.
-message SetMenuButtonRequest {
+// SetLaunchTargetRequest supplies a global launch target or a per-user override.
+message SetLaunchTargetRequest {
   // Positive owned bot ID for a human owner; must be zero for bot-self calls.
   int64 bot_id = 1;
-  // Zero for the global menu (required for bot-self); positive user ID for an owner override.
+  // Zero for the global target (required for bot-self); positive user ID for an owner override.
   int64 user_id = 2;
-  // Menu button configuration.
-  BotMenuButton button = 3;
+  // Destination to display.
+  BotLaunchTarget launch_target = 3;
 }
 
-// SetMenuButtonResponse contains the result of the set menu button operation.
-message SetMenuButtonResponse {
+// SetLaunchTargetResponse reports the outcome of setting a launch target.
+message SetLaunchTargetResponse {
   // Whether the operation succeeded.
   bool success = 1;
-  // Changes for the affected global or per-user menu.
+  // Changes for the affected global or per-user target.
   repeated Update updates = 2;
 }
 
-// GetMenuButtonRequest retrieves the menu button configuration for a bot.
-message GetMenuButtonRequest {
+// GetLaunchTargetRequest selects the global launch target or a per-user override.
+message GetLaunchTargetRequest {
   // Positive owned bot ID for a human owner; must be zero for bot-self calls.
   int64 bot_id = 1;
-  // Zero for the global menu (required for bot-self); positive user ID for an owner override.
+  // Zero for the global target (required for bot-self); positive user ID for an owner override.
   int64 user_id = 2;
 }
 
-// GetMenuButtonResponse contains the current menu button configuration.
-message GetMenuButtonResponse {
-  // Current menu button configuration. Returns default type if not explicitly set.
-  BotMenuButton button = 1;
+// GetLaunchTargetResponse contains the selected launch target.
+message GetLaunchTargetResponse {
+  // Returns the platform default if the selected target is not explicitly set.
+  BotLaunchTarget launch_target = 1;
 }
 
 // ============================================================================
-// Default Admin Scopes Messages
+// Requested Admin Scopes Messages
 // ============================================================================
 
-// SetGroupDefaultAdminScopesRequest sets default admin scopes for groups.
-message SetGroupDefaultAdminScopesRequest {
+// SetRequestedGroupScopesRequest supplies the admin scopes requested for groups.
+message SetRequestedGroupScopesRequest {
   // Positive owned bot ID for a human owner; must be zero for bot-self calls.
   int64 bot_id = 1;
   // Admin scopes the bot requests when added to groups.
   ChatAdminScopes admin_scopes = 2;
 }
 
-// SetGroupDefaultAdminScopesResponse contains the operation result.
-message SetGroupDefaultAdminScopesResponse {
+// SetRequestedGroupScopesResponse reports the outcome of setting requested group scopes.
+message SetRequestedGroupScopesResponse {
   // Whether the operation succeeded.
   bool success = 1;
   // Changes to requested defaults, not an admin grant.
   repeated Update updates = 2;
 }
 
-// SetBroadcastDefaultAdminScopesRequest sets default admin scopes for broadcast channels.
-message SetBroadcastDefaultAdminScopesRequest {
+// SetRequestedBroadcastScopesRequest supplies the admin scopes requested for broadcast channels.
+message SetRequestedBroadcastScopesRequest {
   // Positive owned bot ID for a human owner; must be zero for bot-self calls.
   int64 bot_id = 1;
   // Admin scopes the bot requests when added to broadcast channels.
   ChatAdminScopes admin_scopes = 2;
 }
 
-// SetBroadcastDefaultAdminScopesResponse contains the operation result.
-message SetBroadcastDefaultAdminScopesResponse {
+// SetRequestedBroadcastScopesResponse reports the outcome of setting requested broadcast scopes.
+message SetRequestedBroadcastScopesResponse {
   // Whether the operation succeeded.
   bool success = 1;
   // Changes to requested defaults, not an admin grant.
@@ -339,82 +325,82 @@ message SetBroadcastDefaultAdminScopesResponse {
 }
 
 // ============================================================================
-// Bot Info Messages
+// Localized Profile Messages
 // ============================================================================
 
-// SetInfoRequest sets localized bot info.
-message SetInfoRequest {
+// UpdateBotProfileRequest supplies the localized profile fields to change.
+message UpdateBotProfileRequest {
   // Positive owned bot ID for a human owner; must be zero for bot-self calls.
   int64 bot_id = 1;
   // IETF language tag. Empty string for default language.
-  string lang_code = 2;
+  string language_tag = 2;
   // Bot display name (0-64 chars). Omit to leave unchanged.
-  optional string name = 3;
+  optional string display_name = 3;
   // Short profile description (0-120 chars). Omit to leave unchanged.
-  optional string about = 4;
+  optional string profile_summary = 4;
   // Long start screen description (0-512 chars). Omit to leave unchanged.
-  optional string description = 5;
+  optional string start_screen_description = 5;
 }
 
-// SetInfoResponse contains the operation result.
-message SetInfoResponse {
+// UpdateBotProfileResponse reports the outcome of updating a localized profile.
+message UpdateBotProfileResponse {
   // Whether the operation succeeded.
   bool success = 1;
   // Caller-visible changes to the bot's localized profile.
   repeated Update updates = 2;
 }
 
-// GetInfoRequest retrieves bot info for a given language.
-message GetInfoRequest {
+// GetBotProfileRequest selects a localized profile.
+message GetBotProfileRequest {
   // Positive owned bot ID for a human owner; must be zero for bot-self calls.
   int64 bot_id = 1;
   // IETF language tag. Empty string for default language.
-  string lang_code = 2;
+  string language_tag = 2;
 }
 
-// GetInfoResponse contains the bot info for the requested language.
-message GetInfoResponse {
-  // Bot info for the requested language.
-  BotInfo info = 1;
-  // Current group defaults for the authorized owner or the bot itself, independent of language.
+// GetBotProfileResponse contains the localized profile and requested admin scopes.
+message GetBotProfileResponse {
+  // Bot profile for the selected language.
+  LocalizedBotProfile profile = 1;
+  // Requested group scopes for the authorized owner or the bot itself, independent of language.
   // Present even when no scopes are requested; absence means unknown.
-  ChatAdminScopes group_default_admin_scopes = 2;
-  // Broadcast counterpart; neither set of defaults grants chat permissions.
-  ChatAdminScopes broadcast_default_admin_scopes = 3;
+  ChatAdminScopes requested_group_scopes = 2;
+  // Requested broadcast scopes; neither set grants chat permissions.
+  ChatAdminScopes requested_broadcast_scopes = 3;
 }
 
 // ============================================================================
 // Username Management Messages
 // ============================================================================
 
-// ToggleUsernameRequest activates or deactivates a bot username.
-message ToggleUsernameRequest {
+// SetUsernameActiveRequest supplies the desired state of one bot username.
+message SetUsernameActiveRequest {
   // Positive bot ID owned by the authenticated human caller.
   int64 bot_id = 1;
-  // Username to toggle. Must be non-empty.
+  // Username to activate or deactivate. Must be non-empty.
   string username = 2;
   // Whether to activate (true) or deactivate (false) the username.
   bool active = 3;
 }
 
-// ToggleUsernameResponse contains the operation result.
-message ToggleUsernameResponse {
+// SetUsernameActiveResponse reports the outcome of setting a username's state.
+message SetUsernameActiveResponse {
   // Whether the operation succeeded.
   bool success = 1;
   // Caller-visible changes to active usernames.
   repeated Update updates = 2;
 }
 
-// ReorderUsernamesRequest reorders the active usernames of a bot.
-message ReorderUsernamesRequest {
+// SetUsernameOrderRequest supplies the full display order of active usernames.
+message SetUsernameOrderRequest {
   // Positive bot ID owned by the authenticated human caller.
   int64 bot_id = 1;
   // Ordered list of active usernames. Must match exactly the set of currently active usernames.
   repeated string usernames = 2;
 }
 
-// ReorderUsernamesResponse contains the operation result.
-message ReorderUsernamesResponse {
+// SetUsernameOrderResponse reports the outcome of setting the display order.
+message SetUsernameOrderResponse {
   // Whether the operation succeeded.
   bool success = 1;
   // Caller-visible changes to active username order.
@@ -425,11 +411,11 @@ message ReorderUsernamesResponse {
 // Owned Bots Messages
 // ============================================================================
 
-// GetOwnedBotsRequest is empty; the human owner comes from trusted session context.
-message GetOwnedBotsRequest {}
+// ListOwnedBotsRequest is empty; the human owner comes from trusted session context.
+message ListOwnedBotsRequest {}
 
-// GetOwnedBotsResponse contains the list of owned bots.
-message GetOwnedBotsResponse {
+// ListOwnedBotsResponse contains the list of owned bots.
+message ListOwnedBotsResponse {
   // Bots owned by the authenticated human caller.
   repeated OwnedBot bots = 1;
 }
@@ -482,64 +468,28 @@ message RevokeBotSessionResponse {
 // Messaging Permissions Messages
 // ============================================================================
 
-// CanSendMessageRequest checks if a bot can message the authenticated human recipient.
-message CanSendMessageRequest {
+// CanMessageMeRequest selects the bot whose direct-message permission is checked.
+message CanMessageMeRequest {
   // Bot to check messaging permission for. Must be > 0.
   int64 bot_id = 1;
 }
 
-// CanSendMessageResponse contains the permission check result.
-message CanSendMessageResponse {
-  // Whether the bot is permitted to send messages to the user.
+// CanMessageMeResponse contains the permission check result.
+message CanMessageMeResponse {
+  // Whether the selected bot can send a DM to the authenticated human caller.
   bool can_send = 1;
 }
 
-// AllowSendMessageRequest grants a bot permission to message the authenticated human recipient.
-message AllowSendMessageRequest {
+// AllowMessagesFromRequest selects the bot that the human caller authorizes to DM them.
+message AllowMessagesFromRequest {
   // Bot to grant messaging permission to. Must be > 0.
   int64 bot_id = 1;
 }
 
-// AllowSendMessageResponse contains the grant result.
-message AllowSendMessageResponse {
+// AllowMessagesFromResponse contains the grant result.
+message AllowMessagesFromResponse {
   // Whether the operation succeeded.
   bool success = 1;
-  // Private to the granting recipient; use CanSendMessage for current permission.
+  // Private to the granting recipient; use CanMessageMe for current permission.
   repeated Update updates = 2;
-}
-
-// ============================================================================
-// Custom Request Messages
-// ============================================================================
-
-// SendCustomRequestRequest carries a custom method for privileged backend routing.
-message SendCustomRequestRequest {
-  // Bot to send the custom request for. Must be > 0.
-  int64 bot_id = 1;
-  // Custom method name. Must be non-empty.
-  string method = 2;
-  // Arbitrary JSON parameters. Passed through without interpretation.
-  google.protobuf.Struct params = 3;
-}
-
-// SendCustomRequestResponse contains the bot backend's response.
-message SendCustomRequestResponse {
-  // Arbitrary JSON response from the bot backend.
-  google.protobuf.Struct result = 1;
-}
-
-// AnswerWebhookQueryRequest carries a webhook reply for privileged backend routing.
-message AnswerWebhookQueryRequest {
-  // Bot to answer the webhook query for. Must be > 0.
-  int64 bot_id = 1;
-  // Unique identifier for the query being answered. Must be non-empty.
-  string query_id = 2;
-  // Arbitrary JSON data to send as the response.
-  google.protobuf.Struct data = 3;
-}
-
-// AnswerWebhookQueryResponse contains the operation result.
-message AnswerWebhookQueryResponse {
-  // Whether the operation succeeded.
-  bool success = 1;
 }

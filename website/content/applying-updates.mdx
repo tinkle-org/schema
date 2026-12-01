@@ -58,9 +58,32 @@ See the [descriptor-generated reference](/schema/reference) for the payloads and
 | [Daily and Posts](/schema/daily-and-posts) | Apply changed bodies and removals by viewer, publication type, ID and revision. A removal sets a revision floor: discard cached media and reject bodies at or below that revision. Refresh Daily availability on a hint or expiry; a Post update cannot affect a ring. |
 | [Payments and premium](/schema/payments) | `PaymentChanged`, `RefundChanged`, and `MyEntitlementsChanged` prompt private reads of `GetPayment`, `GetRefund`, and `GetMyEntitlements` respectively. Refetch checkout state on sign-in or at the unclaimed reservation deadline if a hint was missed. A hint never launches checkout, settles a charge or grants Premium. Recover an uncertain submission by its original request ID. |
 | [Room boosts](/schema/boosts) | On `MyBoostsChanged`, refresh the owner's inventory. On `BoostStatusChanged`, refresh the named room's status and any authorized contributor list. A move affects both rooms independently; neither hint grants pin permission. |
-| Bots and application data | Refetch commands for the indicated bot, scope, and language. Bot owners recover admin defaults with `GetInfo` and active usernames with `GetOwnedBots`. Workforce notes remain staff-only. A configuration hint requests fresh configuration; it supplies no values. |
+| Bots | [Refresh bot settings and permissions](#refresh-bot-settings-and-permissions) using the read authorized for the hint's audience. |
+| Application data | Workforce notes remain staff-only. A configuration hint requests fresh configuration; it supplies no values. |
 
 Build each projection under current authorization, including related entities, on reply, retry, and any later disclosure. In a DM from Alice to Bob, Alice's target is Bob and Bob's target is Alice. Even with a shared room target, do not forward Alice's send key, receipt, personal pin, draft, private acknowledgments, or processing result to other members. No update grants later access to a body, asset, or file.
+
+### Refresh bot settings and permissions
+
+Bot hints in `tinkle/v1/bot_updates.proto` invalidate specific views. Refresh
+through [`BotsService`](/schema/reference/services/bots) under current
+authorization; receiving a hint does not authorize the read. For settings reads,
+the owner passes the positive owned bot ID and the bot itself passes `bot_id = 0`.
+
+| Hint | Authorized refresh |
+| --- | --- |
+| `BotCommandsChanged` (`bot_commands_changed` in JSON, `Update` tag `48`) | Use `GetCommands` for the indicated bot, exact `scope` (`BotCommandScope`), and `language_tag`. The hint carries no commands. Disclose the selector only to authorized recipients. |
+| `BotLaunchTargetChanged` | Use `GetLaunchTarget` for the indicated bot and matching `user_id` selector. A bot may read only the global target (`user_id = 0`). A private override must not identify its subject to other users. |
+| `BotChanged` with `language_tag` present | Use `GetBotProfile` for the indicated language. A present empty string selects the default language. |
+| `BotChanged` with `language_tag` absent | The human owner uses `ListOwnedBots` to refresh the active username list and its display order. |
+| `BotPermissionsChanged` for a DM grant | Deliver only to the human recipient who granted permission. That recipient uses `CanMessageMe` to check current permission. |
+| `BotPermissionsChanged` for requested group or broadcast scopes | Deliver only to the authorized human owner and the bot itself. They use `GetBotProfile` to refresh the requested scopes, which grant no chat privileges. |
+
+`BotChanged` carries no localized text or username list. The two uses of
+`BotPermissionsChanged` share a payload type but have separate audiences. The
+hint itself grants no permission. Bot hints do not report session retirement;
+see [Manage bot runtime sessions](/schema/device-enrollment#manage-bot-runtime-sessions)
+for the authoritative session read.
 
 ## Order within the owning domain
 
