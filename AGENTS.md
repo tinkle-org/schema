@@ -104,7 +104,9 @@ Versions are `{plugin-version}-{module-commit-timestamp}-{module-commit-id}.{plu
    fail the build on findings.
 6. **Breaking is disabled for pre-release.** `buf.yaml` sets
    `breaking.disable_builtin: true`, so restructuring `tinkle/v1/`
-   does not fail CI or local `buf breaking`. Re-enable on first
+   does not fail CI or local `buf breaking`. During pre-release, use
+   consecutive field tags without reservations or placeholders, and
+   document only the current public contract. Re-enable on first
    stable release by setting it to `false` (intended stable policy
    is `breaking: FILE`). After re-enabling, intentional breaks need
    a `buf skip breaking` label on the PR, and permanent breaks need
@@ -121,10 +123,11 @@ Versions are `{plugin-version}-{module-commit-timestamp}-{module-commit-id}.{plu
    under `website/content/reference/`). Generated outputs are git-ignored;
    the website repo regenerates them from this repo at its own build time.
 9. **Keep this repository transport independent.** Document the public
-   schema in proto comments and the hand-written pages in `website/content/`.
-   Runtime transport bindings and implementation protocols belong in their
-   implementation repositories. `UpdatesService.ObserveConnectivity` is
-   ephemeral presence; it does not provide durable replay.
+    schema in proto comments and the hand-written pages in `website/content/`.
+    Runtime transport bindings and implementation protocols belong in their
+    implementation repositories. Per-user presence is a viewer-filtered
+    snapshot on user reads, not a public live update. See
+    [Applying updates](website/content/applying-updates.mdx#apply-user-presence-snapshots).
 
 ## Update-based public contracts
 

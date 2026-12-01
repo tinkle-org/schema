@@ -1,6 +1,5 @@
 """Wire contracts for independent Daily/Post lifecycles; no runtime enforcement."""
 
-import json
 import unittest
 
 import test_files_schema as files
@@ -70,16 +69,6 @@ class SocialSchemaTests(files.BufSchemaTestCase):
             ("MessageReplyHeader", {"dailyId": "41"}),
         ):
             self.assertEqual(fixture, self.round_trip(fixture, name))
-
-    def test_pre_social_reader_keeps_known_update_siblings(self):
-        old = self.image_path.with_name("before-social.json")
-        files.run_buf("build", ".git#ref=644c529f3c9e18a5552ce5550ed157493a124707", "--exclude-source-info",
-                      "--as-file-descriptor-set", "-o", str(old))
-        known = {"dialog_changed": {"target": {"userId": "9"}}}
-        wire = self.encode({"updates": [known, {"daily_removed": {"dailyId": "41", "revision": "3"}}, known]},
-                           "SendMessageResponse")
-        result = self.convert(wire, "SendMessageResponse", "binpb", "json", image_path=old)
-        self.assertEqual({"updates": [known, {}, known]}, json.loads(result.stdout))
 
 
 if __name__ == "__main__":

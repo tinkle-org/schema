@@ -28,7 +28,9 @@ including reconnects and app restarts, on both anonymous and authenticated
 connections. Initialize again when client parameters change. Serialize
 initialization and metadata updates before calls that must use the new snapshot.
 
-A typical anonymous sign-in flow is:
+### Human sign-in
+
+A typical anonymous phone sign-in flow is:
 
 ```text
 Open a pinned Bootstrap connection
@@ -57,6 +59,32 @@ pinned Bootstrap and does not rebind its live principal. Initialize the new
 Returning connection before account calls; see [Device Enrollment](/schema/device-enrollment) for recovery
 and rotation. The runtime binding defines pinned Bootstrap delivery and
 ACTIVE-key Returning authentication.
+
+### Bot sign-in
+
+For a direct bot, wrap `AuthService.SignInBot` from `tinkle/v1/auth.proto` as
+the first application request over **confidential pinned Bootstrap**. Supply
+the same five required `ClientInfo` labels as for human sign-in. Retain the
+operation UUID and 32-byte `resume_secret` securely before the request.
+
+```text
+Open a confidential pinned Bootstrap connection
+  → InitConnect(client = full ClientInfo,
+                method = "/tinkle.v1.AuthService/SignInBot",
+                payload = serialize(SignInBotRequest))
+  ← InitConnectResponse.payload = serialize(SignInBotResponse)
+```
+
+Decode the payload as `SignInBotResponse`. It carries the bot projection and
+staged enrollment, not an authenticated connection or a bearer token. Keep
+the request and response payloads out of logs and traces, including when
+wrapped. Follow [Device Enrollment](/schema/device-enrollment#sign-in-as-a-bot)
+to store and activate the key and establish a fresh Returning connection.
+Initialize that connection before making authorized bot calls.
+
+The runtime uses the shared `tinkle.v1` methods, not the external Bot API. See
+[Direct bots and updates](/schema/direct-bots-and-updates) for bot capabilities
+and update handling.
 
 ### Persistent and request-scoped bindings
 
@@ -174,8 +202,8 @@ operation again unless the operation itself supplies idempotency guarantees.
 
 A timeout or lost response may occur after metadata installation or application
 side effects. Use `ResumeEnrollment` with the pre-retained operation and secret
-to recover an uncertain `SignIn` result. Other mutations retain their own retry
-rules; neither the wrapper nor cancellation establishes rollback.
+to recover an uncertain `SignIn` or `SignInBot` result. Other mutations retain
+their own retry rules; neither the wrapper nor cancellation establishes rollback.
 
 ## Authentication and trust
 
@@ -190,6 +218,11 @@ authentication. Initialization adds no credentials, verified identity, client
 IP, or session state; it issues no connection token. Any authentication fields
 belong to the selected method's own request, and authentication remains the
 runtime's responsibility. Device and install identifiers grant no authority.
+
+The server derives human or bot class from the trusted key binding, not from
+`ClientInfo`, a user projection, a request selector, or key scope. A bot acts
+as itself, never as its human owner. A shared method must expressly allow bot
+callers; wrapping the method does not change that policy.
 
 The wrapper changes no protocol version, layer, or authentication key. Use the
 application-connection and request-scope rules above for metadata lifetime, and

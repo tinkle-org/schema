@@ -3,7 +3,52 @@
 BASELINE = "33b065883db8dc1f1b34cfe3ca0d9d9d0095e10f"
 PRE_CALL_BASELINE = "8d769f9749e6c221a231df27746d2b1886fba29d"
 UPDATE_FILE = "tinkle/v1/update.proto"
-APPLICATION_UPDATES_FILE = "tinkle/v1/application_updates.proto"
+UPDATES_FILE = "tinkle/v1/updates.proto"
+DIRECT_MESSAGE_RECOVERY_FILE = "tinkle/v1/direct_message_recovery.proto"
+RETIRED_PRESENCE_TYPES = {"tinkle.v1." + name for name in (
+    "ContactPresence", "ContactPresences", "GetPresencesRequest", "GetPresencesResponse",
+    "ConnectivityChanged", "ObserveConnectivityRequest", "ObserveConnectivityResponse",
+)}
+RETIRED_CONNECTIVITY_NAME = "connectivity_changed"
+USER_PRESENCE_FIELD = {"name": "presence", "jsonName": "presence", "number": 13,
+                       "label": "LABEL_OPTIONAL", "type": "TYPE_MESSAGE", "typeName": ".tinkle.v1.UserPresence"}
+USER_PRESENCE_OWNERS = {"tinkle.v1.User.UserData", "tinkle.v1.GetUserCompleteResponse"}
+
+# Added unary methods and their exact placement in existing services.
+DIRECT_BOT_METHOD_ADDITIONS = {
+    "AuthService": [("SignInBot", "SignIn")],
+    "BotsService": [("GetBotSessions", "GetOwnedBots"), ("RevokeBotSession", "GetBotSessions")],
+}
+
+
+def with_current_service_methods(service):
+    """Apply the targeted bot additions and contact presence retirement."""
+    if service["name"] == "ContactsService":
+        return dict(service, method=[m for m in service["method"] if m["name"] != "GetPresences"])
+    additions = DIRECT_BOT_METHOD_ADDITIONS.get(service["name"])
+    if not additions:
+        return service
+    methods = list(service["method"])
+    names = [method["name"] for method in methods]
+    for name, after in additions:
+        if name not in names:
+            index = names.index(after) + 1
+            methods.insert(index, {"name": name, "inputType": f".tinkle.v1.{name}Request",
+                                   "outputType": f".tinkle.v1.{name}Response"})
+            names.insert(index, name)
+    return dict(service, method=methods)
+
+
+def with_user_presence(name, message):
+    fields = message.get("field", [])
+    if name in USER_PRESENCE_OWNERS and not any(f["name"] == "presence" for f in fields):
+        return dict(message, field=[*fields, USER_PRESENCE_FIELD])
+    # The recursive declaration index also compares the enclosing User.
+    if name == "tinkle.v1.User":
+        return dict(message, nestedType=[with_user_presence(name + "." + m["name"], m)
+                                         for m in message["nestedType"]])
+    return message
+
 
 # Original owner -> new owner -> declarations (nested declarations move with their parent).
 MOVES = {
@@ -24,7 +69,6 @@ MOVES = {
                          "BotCommandScopeChat BotCommandScopeChatParticipant"},
     "stickers": {"sticker_updates": "AssetChangeChanged StickerAssetRepresentationChanged",
                  "sticker_types": "PackKind"},
-    "updates": {"application_updates": "ConnectivityChanged"},
     "channels": {"chat_updates": "ChannelPhotoUpdateChanged"},
 }
 
@@ -93,6 +137,7 @@ SOCIAL_UPDATE_RESPONSES = {method + "Response" for method in SOCIAL_METHODS
 UPDATE_RESPONSES.update(SOCIAL_UPDATE_RESPONSES)
 
 NEW_SERVICE_METHODS = {
+    "UpdatesService": ["GetUpdateState", "ListUpdates"],
     "AnalyticsService": "GetAnalyticsAccess GetChannelStats GetGroupStats GetMessageStats GetDailyStats "
                         "GetPostStats GetPollStats GetAnalyticsSeries".split(),
     "PaymentsService": "CreateInvoice ClaimStoreCheckout GetInvoice GetPaymentForm ValidatePaymentDetails SubmitPayment GetPayment "
@@ -106,12 +151,12 @@ UPDATE_RESPONSES.update(method + "Response" for method in (
 # BotApiService.SendMessage is a different handler from MessagesService.SendMessage.
 COMMANDS_WITHOUT_UPDATES = {
     "AccountService": "RegisterPush UnregisterPush DeleteAccount SendChangePhoneCode Logout",
-    "AuthService": "SendCode SignIn ResumeEnrollment ActivateEnrollment RotateEnrollment",
+    "AuthService": "SendCode SignIn SignInBot ResumeEnrollment ActivateEnrollment RotateEnrollment",
     "BotApiService": "SendMessage SendPhoto SendDocument SendVideo SendAudio SendVoice SendSticker "
                      "SendLocation SendContact ForwardMessage CopyMessage EditMessageText EditMessageCaption "
                      "EditMessageMedia EditMessageReplyMarkup DeleteMessage BanChatParticipant UnbanChatParticipant "
                      "RestrictChatParticipant PromoteChatParticipant LeaveChat SetWebhook DeleteWebhook AnswerCallbackQuery",
-    "BotsService": "SendCustomRequest AnswerWebhookQuery",
+    "BotsService": "RevokeBotSession SendCustomRequest AnswerWebhookQuery",
     "CallsService": "AcknowledgeIncomingCall SendCallSignal AcknowledgeCallSignals " + PRIVATE_COMMANDS,
     "ConnectionService": "InitConnect KeepAlive",
     "FilesService": "BeginUpload UploadPart CompleteUpload AbortUpload DownloadPart",
@@ -139,7 +184,6 @@ CASE_LEAVES = [
     ("sticker", "StickerAssetRepresentationChanged"),
     ("bot", "BotCommandsChanged BotMenuChanged BotChanged BotPermissionsChanged"),
     ("chat", "TypingChanged"),
-    ("application", "ConnectivityChanged"),
     ("chat", "RoomOnlineCountChanged"),
     ("application", "ConfigurationChanged WorkforceUserInfoChanged ReconciliationRequired"),
     ("call", "CallChanged CallSignalsAvailable CallConnectionRefreshRequired"),

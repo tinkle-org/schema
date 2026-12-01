@@ -35,8 +35,10 @@ message BotChanged {
 }
 
 // Refresh current permission state; this hint does not grant a permission.
-// The user may query CanSendMessage for their own grant; only the bot owner
-// can recover the requested group and broadcast defaults with GetInfo.
+// Deliver a messaging grant change only to the human recipient who granted it;
+// that recipient may read CanSendMessage. Deliver changes to requested group or
+// broadcast defaults only to authorized owners and the bot itself. Both can
+// refresh GetInfo (bot_id=0 for bot-self); defaults grant no chat privileges.
 message BotPermissionsChanged {
   // Bot whose permission projection should be refreshed.
   int64 bot_id = 1;

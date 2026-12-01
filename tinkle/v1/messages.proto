@@ -4,8 +4,9 @@
 // poll, and thread operations. Aggregates dialog/chat/messaging state
 // across the message, dialog, chat, and roster core services.
 //
-// All methods require an active device-key-authenticated session; user_id comes
-// from trusted session context. Always consume the command outcome, including
+// All methods require an active device-key-authenticated session; the actor and
+// principal class come from trusted session context. Only methods that expressly
+// permit bots are available to them. Always consume the command outcome, including
 // progress, omissions, scheduling and private processing status.
 syntax = "proto3";
 
@@ -25,7 +26,7 @@ option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
 service MessagesService {
   // ---- Dialog & History ----
 
-  // GetDialogs returns the authenticated user's dialog list.
+  // GetDialogs returns the authenticated human user's dialog list.
   rpc GetDialogs(GetDialogsRequest) returns (GetDialogsResponse);
   // Replace or clear the caller's draft in one dialog.
   rpc SetDraft(SetDraftRequest) returns (SetDraftResponse);
@@ -33,9 +34,11 @@ service MessagesService {
   rpc SetDialogPin(SetDialogPinRequest) returns (SetDialogPinResponse);
   // Move the caller's dialog without changing conversation membership.
   rpc MoveDialogToSpace(MoveDialogToSpaceRequest) returns (MoveDialogToSpaceResponse);
-  // GetHistory returns message history for a conversation with cursor-based pagination.
+  // GetHistory returns message history to authorized human callers with cursor-based pagination.
   rpc GetHistory(GetHistoryRequest) returns (GetHistoryResponse);
   // GetMessages fetches specific messages by ID in one conversation.
+  // Bots may look up exact IDs in a DM they can currently read. A known ID or
+  // prior update does not authorize disclosure; do not enable enumeration.
   rpc GetMessages(GetMessagesRequest) returns (GetMessagesResponse);
   // ListMessageChanges lists authorized retained body, metadata and removal changes
   // of one conversation after a caller-supplied mutation acceptance position.
@@ -101,6 +104,10 @@ service MessagesService {
   // ---- Sending & Editing (8 RPCs) ----
 
   // SendMessage sends a text message to a conversation.
+  // A bot may send immediate text only to a human with a current grant for this
+  // bot. Check blocks and current DM authorization at the effect boundary. Deny
+  // other targets, scheduled sends, and all draft-clear fields for bots. Derive
+  // the sender from the trusted principal and keep the ordinary retry contract.
   rpc SendMessage(SendMessageRequest) returns (SendMessageResponse);
   // SendMedia sends a media message (photo, document, geo, contact, poll).
   rpc SendMedia(SendMediaRequest) returns (SendMediaResponse);
@@ -114,7 +121,10 @@ service MessagesService {
   rpc EditMessage(EditMessageRequest) returns (EditMessageResponse);
   // SetTyping broadcasts a typing indicator to conversation participants.
   rpc SetTyping(SetTypingRequest) returns (SetTypingResponse);
-  // StartBot starts a bot interaction with a start parameter.
+  // StartBot starts a bot interaction with a start parameter. Human callers only.
+  // Commit a direct start into message history before offering it to a direct
+  // bot, whether or not it is connected. Delivery or confirmation does not
+  // grant DM rights; the recipient can grant them separately with AllowSendMessage.
   rpc StartBot(StartBotRequest) returns (StartBotResponse);
 
   // ---- Search (1 RPC) ----
@@ -804,7 +814,7 @@ message GetMessagesResponse {
 // ListMessageChangesRequest lists retained conversation mutations strictly after
 // one acceptance position. The journal keeps mutations at their original
 // acceptance order; use this to reconcile body/metadata changes and removals
-// without a durable update feed. Positions order mutations across messages in
+// independently of UpdatesService. Positions order mutations across messages in
 // this conversation, not versions or identities of an individual message.
 message ListMessageChangesRequest {
   // target identifies the conversation whose changes are listed (required).

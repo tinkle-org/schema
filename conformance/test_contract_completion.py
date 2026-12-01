@@ -5,6 +5,7 @@ import unittest
 
 import test_files_schema as files
 from test_thumbnail_schema import THUMBNAILS
+from update_contract import DIRECT_BOT_METHOD_ADDITIONS, RETIRED_CONNECTIVITY_NAME, RETIRED_PRESENCE_TYPES
 
 
 # Exact public method/type spelling changes; compact tags are checked separately.
@@ -57,8 +58,11 @@ class ContractCompletionTests(files.BufSchemaTestCase):
             if not file["name"].startswith("tinkle/"):
                 continue
             for service in file.get("service", []):
+                if service["name"] == "UpdatesService":
+                    continue
                 methods = self.declarations["service"]["tinkle.v1." + service["name"]][1]["method"]
-                expected = [RPC_NAMES.get(m["name"], m["name"]) for m in service["method"]]
+                expected = [RPC_NAMES.get(m["name"], m["name"]) for m in service["method"]
+                            if (service["name"], m["name"]) != ("ContactsService", "GetPresences")]
                 if service["name"] == "MessagesService" and "GetRecentReactions" not in expected:
                     expected.insert(expected.index("SendReaction") + 1, "GetRecentReactions")
                 if service["name"] == "MessagesService":
@@ -68,6 +72,7 @@ class ContractCompletionTests(files.BufSchemaTestCase):
                         if name not in expected:
                              expected.insert(expected.index(after) + 1, name)
                 additions = {
+                    **DIRECT_BOT_METHOD_ADDITIONS,
                     "MessagesService": [("SetDraft", "GetDialogs"), ("SetDialogPin", "SetDraft"),
                                         ("MoveDialogToSpace", "SetDialogPin"), ("GetChatPhotoUpdate", "EditChatPhoto"),
                                         ("CancelChatPhotoUpdate", "GetChatPhotoUpdate"),
@@ -86,7 +91,7 @@ class ContractCompletionTests(files.BufSchemaTestCase):
                 self.assertEqual(expected, [m["name"] for m in methods], service["name"])
             for message in file.get("messageType", []):
                 name = types.get(message["name"], message["name"])
-                if name in ("MediaVariant", "MediaVariantSource"):
+                if name in ("MediaVariant", "MediaVariantSource") or f"tinkle.v1.{name}" in RETIRED_PRESENCE_TYPES:
                     continue
                 current = {f["name"]: f for f in self.descriptor(name).get("field", [])}
                 for old in message.get("field", []):
@@ -95,6 +100,8 @@ class ContractCompletionTests(files.BufSchemaTestCase):
                     if name == "StickerView" and (old["name"], old["number"]) == ("thumb_file_id", 3):
                         continue
                     if file["name"] == files.FILES_FILE and old["name"] == "encrypted":
+                        continue
+                    if name == "Update" and old["name"] == RETIRED_CONNECTIVITY_NAME:
                         continue
                     field_name = FIELD_NAMES.get(old["name"], old["name"])
                     if name == "GetChatDetailsResponse" and field_name == "chat_complete":

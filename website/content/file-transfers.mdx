@@ -315,14 +315,7 @@ positive. Missing or zero dimensions are invalid, not thumbnail omission.
 Omit the entire message when no thumbnail is supplied/ready. Returned dimensions
 are measured from the validated bytes, not copied from claims.
 
-This clean breaking cutover removes every retired `variants` field and the
-duplicate `StickerView.thumb_file_id`, without reserved numbers or names. The
-entire public schema uses consecutive declaration-order tags from 1 per message,
-including oneof members and independent nested-message sequences. Empty messages
-stay empty; enum `UNSPECIFIED = 0` values remain. Old wire slots are deliberately
-reused, with no compatibility aliases. All consumers must regenerate together;
-old protobuf payloads/caches require an explicit migration or reset before use.
-The singular fields use these compact tags:
+The singular fields use these tags:
 
 | Message | `thumbnail` type/tag | `inline_preview` tag | `representation_revision` tag |
 | --- | --- | --- | --- |

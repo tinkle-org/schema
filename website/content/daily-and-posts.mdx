@@ -33,7 +33,3 @@ For profile rings, use `BatchGetDailyAvailability` for the displayed authors. Sh
 `SetPostLike` sets the viewer's desired state: liked to add a like, not liked to remove it. Retrying the same choice does not toggle it. Posts have no comments; a Daily reply is an ordinary private message, not a public thread.
 
 Mutation replies that report changes carry `repeated Update updates` directly, never a wrapper. Apply each recognized change once, and use the corresponding detail, list, or availability read to recover current state. See [Applying updates](/schema/applying-updates).
-
-## Design references
-
-Telegram's [Stories tour](https://telegram.org/tour/stories), [Stories API schema](https://core.telegram.org/api/stories), and [`StoryItem` type](https://core.telegram.org/type/StoryItem) describe a story that retains its identity when kept on a profile. Tinkle's saved Post instead gets a separate identity. [Instagram's carousel](https://help.instagram.com/269314186824048) is the inspiration for ordered Post media; [WhatsApp Status](https://about.fb.com/news/2023/02/new-whatsapp-status-features/) illustrates the 24-hour audience and profile ring. These are design references, not wire contracts.

@@ -157,25 +157,9 @@ Two independent workflows:
 
 ### Breaking changes
 
-The intended stable policy is `FILE` (the strictest — catches anything
-that would break generated code), but pre-release restructuring
-currently disables builtin breaking entirely (`buf.yaml`
-`breaking.disable_builtin`), so `buf breaking` does not fail CI on
-`tinkle/v1/` restructuring. Once re-enabled at the first stable
-release, for intentional breaks add the `buf skip breaking` label to
-the PR (Issues → Labels in the repo settings); the action checks for
-the label and skips the breaking step. For permanent breaks, add a new
-package path (`tinkle/v2/`) rather than mutating `tinkle/v1/`.
-
-The pre-release tag reset intentionally changed the entire public schema:
-every nonempty message uses consecutive field numbers starting at 1 in declaration
-order, including fields inside oneofs; nested messages start their own sequence.
-All reserved numbers/names and retired-slot placeholders are removed. Empty
-messages remain empty, and enums retain their required `UNSPECIFIED = 0` value.
-This is a global wire-breaking reset, not an additive migration or compatibility
-alias. Regenerate all consumers against the same candidate schema; old encoded
-messages and persisted protobuf caches cannot be interpreted under the new tags
-without an explicit migration/reset. No publication or runtime cutover is implied.
+The schema is pre-release, and built-in breaking checks are disabled in
+`buf.yaml`. Pin clients and server to bindings generated from the same BSR schema
+commit. Decode stored Protobuf data only with the schema that encoded it.
 
 ## Documentation site
 
@@ -319,15 +303,11 @@ and participates in exact session idempotency. `InlinePreview` carries a bounded
 optional thumbnails remain separate file IDs in singular `ThumbnailSource` inputs
 and `Thumbnail` outputs. Both contain `int64 file_id=1`, `uint32 width=2` and
 `uint32 height=3`; all three values must be positive when the message is present.
-The retired `variants` fields and duplicate sticker thumbnail ID are removed
-without reservations; their old tags may be reused by the global compact reset.
-This is a clean breaking media cutover, not a compatibility alias.
-Independent
 `representation_revision` orders explicit output membership without changing the
 immutable main, authored body or asset version. `MessagesService.GetSendStatus`
-and `CancelSend` use existing send keys, including any one album member key for
-the complete ordered mapping. `GetChatPhotoUpdate`/`CancelChatPhotoUpdate` retain
-the existing numeric photo `operation_id`. Channel `GetPhotoUpdate`/`CancelPhotoUpdate`,
+and `CancelSend` use the original send keys, including any one album member key for
+the complete ordered mapping. `GetChatPhotoUpdate`/`CancelChatPhotoUpdate` use
+the original numeric photo `operation_id`. Channel `GetPhotoUpdate`/`CancelPhotoUpdate`,
 account `GetProfilePhotoUpdate`/`CancelProfilePhotoUpdate`, and sticker
 `GetAssetChange`/`CancelAssetChange` use direct actor-scoped `request_id` fields
 on the original mutations. Statuses have family-specific state/revision/failure
@@ -344,23 +324,33 @@ Raw documents remain raw unless an explicit typed purpose is selected. There
 are no file-level encryption options. The [file-transfer guide](website/content/file-transfers.mdx)
 defines the processing split, per-purpose thumbnail bounds and recovery.
 
-[`updates.proto`](tinkle/v1/updates.proto) defines `UpdatesService`.
-`ObserveConnectivity` streams ephemeral, privacy-filtered per-user presence.
-It is the service's only method. The generic `ReadUpdates` and `FollowUpdates`
-surface remains retired. Recover immediate file-backed sends and albums through
+[`users.proto`](tinkle/v1/users.proto) exposes viewer-filtered per-user presence
+only on `UsersService.GetUsers` and `UsersService.GetUserComplete` snapshots.
+See [Applying updates](website/content/applying-updates.mdx#apply-user-presence-snapshots)
+for cache handling.
+
+Recover immediate file-backed sends and albums through
 `MessagesService.GetSendStatus` with the original key.
 See the [generated reference](https://tinkle.me/schema/reference) for field and
 method semantics. Runtime bindings and availability are documented in their
 implementation repositories.
 
 `tinkle/v1/update.proto` defines one recipient-specific `Update`.
-A live delivery can carry one `Update` under an explicitly selected current wire
-contract; command replies that include updates carry `repeated Update updates` directly.
-Reads keep their domain contracts. See [Applying updates](website/content/applying-updates.mdx)
-for reply handling, ordering changes, and recovering a command outcome separately
-from current visible state. The catalog defines no delivery service.
+A live delivery can carry one `Update` under an explicitly selected application
+binding; command replies that include updates carry `repeated Update updates` directly.
+[`updates.proto`](tinkle/v1/updates.proto) defines `UpdatesService.GetUpdateState`
+and `UpdatesService.ListUpdates` for bounded catch-up on durable changes and hints
+visible to the authorized recipient. Each installation tracks its own applied
+checkpoint. See [Applying updates](website/content/applying-updates.mdx) for
+baseline, replay, and reset handling. Domain reads still provide authoritative
+state, and private keyed recovery still resolves missed command outcomes.
 
-To support clients reconciling without a durable feed,
+[Direct bots and updates](website/content/direct-bots-and-updates.mdx) describes
+separately negotiated incoming text DM recovery and durable bot-work confirmation.
+Its checkpoints are independent of `UpdatesService`. The public schema defines
+the RPC contract; it does not establish server availability or client binding support.
+
+For message state reconciliation independent of either catch-up path,
 [`messages.proto`](tinkle/v1/messages.proto) defines `GetMessages` batch fetch by
 message ID, a per-conversation ordering and dedup token on
 `Message.accept_seq`, `ListMessageChanges` listing authorized retained body,

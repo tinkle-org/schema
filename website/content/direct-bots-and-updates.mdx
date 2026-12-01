@@ -1,0 +1,144 @@
+---
+title: Direct bots and updates
+description: Run a direct bot with the shared RPCs and recover incoming text DMs on both human and bot clients.
+---
+
+# Direct bots and updates
+
+Human clients and headless bot apps use the same shared `tinkle.v1` RPCs and
+typed `Update` vocabulary. An incoming text DM is `Update.message_added` in
+both cases. Each recipient sees their own projection: if Alice sends to a bot,
+the bot sees `target.user_id = Alice` and `from_id = Alice`. It does not see
+Alice's send receipt, idempotency key, or private account state. The owner of
+the bot does not receive the bot's updates merely by owning it.
+
+Direct bots [sign in with `AuthService.SignInBot`](/schema/device-enrollment#sign-in-as-a-bot)
+and use the ordinary active-session key lifecycle. They do not call the
+external [`BotApiService`](/schema/reference/services/bot-api) or configure a
+webhook to use this contract. The schema defines payloads and behavior; a
+supported libtinkle build and a server recovery provider are required.
+
+## Shared RPC permissions
+
+| Method | Direct bot policy |
+| --- | --- |
+| `ConnectionService.InitConnect`, `KeepAlive` | Initialize client labels and keep the authenticated channel live. No human presence lease. A wrapped target must independently allow bots. |
+| `AuthService.RotateEnrollment`, `AccountService.Logout` | Rotate or retire the bot's current session. Recovery and activation use their separate Bootstrap prerequisites. |
+| [`MessagesService.SendMessage`](/schema/reference/methods/messages/send-message) | Send immediate text to a human recipient who has granted this bot permission. Recheck blocks and DM authorization. No room sends, bot-to-bot sends, scheduling, or draft clearing. Reuse the same input and idempotency key on an uncertain reply. |
+| [`MessagesService.GetMessages`](/schema/reference/methods/messages/get-messages) | Look up exact IDs in a currently readable DM. A known ID or previous update gives no access. |
+| `BotsService` commands, menu, info and requested admin defaults | Manage the authenticated bot with `bot_id = 0`. Menu access is global only for bot-self. Human owners can manage a positive owned bot ID, including user-specific menu overrides. Requested admin defaults grant no privileges. |
+| `StartBot`, `CanSendMessage`, `AllowSendMessage` | Human recipient actions. A grant must exist before the bot replies; neither delivery nor recovery confirmation confers it. |
+| `GetOwnedBots`, bot username and runtime session management | Human-owner only. No access to the bot's message stream by ownership. |
+| `RegisterPush`, `UnregisterPush`, `GetDialogs`, `GetHistory` | Human only. Bot recovery does not depend on these methods or on general history/search. |
+
+Everything else is denied to direct bots unless expressly enabled. The shared
+send-media, editing, deletion, typing, and file RPCs are not enabled for bots by
+this contract. Nor does it enable callbacks, inline queries, or the custom JSON
+bridge. Device push is separate from live updates: never register an OS or web
+push binding for a bot or enqueue or dispatch a push to one, even if a stale
+binding exists. A bot's reply may notify a registered human under that human's
+settings. A push notification is not recovery progress.
+
+## Recover incoming DMs
+
+Start with one incoming-text-DM stream per authenticated recipient, spanning
+known and previously unseen DM peers. The recoverable items are accepted,
+participant-authored text messages, including a direct `StartBot` committed as
+text and a scheduled text message only after it enters history. Outgoing
+messages, rooms, media messages, edits as separate events, removals, typing,
+presence, and private command results are outside this stream. Use the
+[domain reads and update rules](/schema/applying-updates) for those facts.
+Human clients can refresh a newly discovered dialog without using a dialog scan
+as the incoming-message cursor.
+
+`tinkle/v1/direct_message_recovery.proto` defines the application entry and
+baseline record. A supported binding carries the same `DirectMessageRecoveryEntry`
+on live delivery and replay. `incoming_update` must contain `message_added`
+with a valid message and recipient-relative DM identity. `advance` explicitly covers a settled prefix with
+no deliverable message, for example because a body was removed or expired.
+Coalesce filtered positions; disclose no hidden message identifiers, counts, or
+reasons. A temporarily unresolved source position, authorization check, or body
+read must stop progress through that position. Unknown or malformed entries
+cannot advance progress. Do not retry a previously skipped message as new work
+after a later grant.
+
+On reconnect, resume from the last durably applied checkpoint. The provider
+captures a fixed upper boundary and supplies bounded replay through it before
+the client consumes later live entries. The provider must cover all eligible
+committed arrivals, even if there is no live connection or known dialog. A
+committed source and its recipient index must agree on the settled prefix: a
+live fanout receipt, raw broker offset, or partially caught-up index cannot
+stand in for it. Recheck the recipient's session and source visibility before
+each disclosure, including follow-up body and file reads. A recovered body may
+be the current authorized revision rather than the original text; withheld
+bodies are not delivered as work. If a cached replay reply becomes unauthorized,
+stop that round instead of returning stale bytes; restart from durable progress.
+Retention and replay count, byte, and time
+limits must be finite and documented by the binding. Require explicit overflow
+or recovery-needed behavior, not silent drops.
+
+### Baseline and retention gaps
+
+For an explicitly new consumer, install an `INITIAL` baseline at an
+authoritative committed cut before declaring recovery ready, even if the stream
+is empty. Do not replay pre-setup events. Persist the setup attempt before making
+it; repeat an uncertain attempt against the same cut rather than advancing it
+after a lost reply. A previously initialized consumer without its durable state
+must use explicit gap recovery, not first setup.
+
+An expired checkpoint, continuity loss, or lost local state can require a
+`GAP` baseline. Report uncertain or missed work before proceeding; never reset
+to the head silently. If the application accepts a reset, install a fixed
+provider-issued cut at the current settled head and resume strictly after it.
+Persist the reset attempt before submitting it. An exact retry uses the same
+cut, or reports another gap if the original cut is no longer usable.
+This deliberately skips the unapplied interval through that cut, including any
+still-retained part. Preserve or replay events committed after the cut even if
+they arrive during installation. If that suffix cannot be recovered, report
+another gap instead of claiming catch-up. A human client marks affected DM state
+stale and schedules authorized reads; `GetDialogs` is a live scan, not an atomic
+snapshot or proof of removal. A bot records the gap for its operator or reports
+it to its application. A baseline is not message history and never enqueues bot
+work. Commit the refresh obligation or gap record with the baseline.
+
+### Apply and confirm
+
+The checkpoint is opaque, bound to the authenticated principal, stable stream,
+continuity generation, and consuming scope. It is separate from `Message.accept_seq`,
+`body_revision`, send idempotency keys, and transport acknowledgements. Human
+progress is scoped to each enrollment's session ID; reject another device's
+checkpoint even on the same account. Use one logical consuming worker per bot
+initially; a replacement resumes the same durable state and fences late commits
+and confirmations from its predecessor. Neither an owner session nor another
+bot can attach to that stream or resume its checkpoint.
+
+Apply a new entry only if its issued predecessor matches current durable
+progress for this consumer. A mismatch needs recovery, not a cursor jump;
+ignore a validated duplicate already applied. Commit the projection (human) or a
+deduplicated work record (bot) in the same durable operation as the checkpoint,
+then confirm. Deduplicate by recipient,
+target, and message ID; a fresher body revision does not create another arrival.
+Use the local durable checkpoint after a lost confirmation. Do not confirm at
+socket receipt, decode, or in-memory callback. A bot that responds should
+persist the reply intent and original send key before calling `SendMessage`.
+This gives at-least-once delivery of eligible retained events, not exactly-once
+effects in an external system. A sender-private outcome still uses its own
+operation recovery contract.
+
+## Runtime binding
+
+Syntra provides the optional [update-recovery profile](https://github.com/tinkle-org/syntra/blob/main/specifications/recovery.md)
+for negotiation, ordered replay, baseline transfer, and durable confirmation.
+The binding must select the application payload version explicitly and route
+ordinary notifications and recovery traffic without guessing from decode
+success. A client must not report durable DM recovery ready if the profile or
+stream is unavailable. The server owns retained events and authorization;
+libtinkle owns reconnect and validation. A live `Update` with `message_added`
+outside the recovery stream can update a human projection, but cannot advance
+recovery progress or admit durable bot work. Merge overlap by message identity;
+do not take an older body over a newer one or let a late add undo a terminal
+removal. This delivery path does not require a webhook; do not dispatch the same
+bot work to a webhook.
+This binding is independent of the public [durable update catch-up RPCs](/schema/applying-updates#catch-up-on-durable-updates).
+`UpdatesService` checkpoints do not advance DM recovery, confirm bot work, or
+replace profile negotiation.

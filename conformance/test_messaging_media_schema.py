@@ -498,9 +498,6 @@ class MessagingMediaSchemaTests(files.BufSchemaTestCase):
                               ("action", 3, "TypingAction"), ("expires_at", 4, ".google.protobuf.Timestamp"),
                               ("thread_root_id", 5, "optional int64")],
         })
-        # Conversation hints do not add a generic replay RPC.
-        methods = self.declarations["service"]["tinkle.v1.UpdatesService"][1]["method"]
-        self.assertEqual(["ObserveConnectivity"], [method["name"] for method in methods])
 
     def test_metadata_event_and_current_body_codec(self):
         """Preserve exact event revisions even when hydration contains a newer body."""

@@ -61,6 +61,8 @@ service ConnectionService {
   // authentication and authorization for every call before any liveness or
   // presence-lease effect, including duplicate requests. Anonymous, Bootstrap,
   // STAGED, revoked, expired, or otherwise unauthorized contexts cannot renew.
+  // Human and bot sessions may call this method. For bots, record only channel
+  // liveness; do not renew a human presence lease or publish human activity.
   // InitConnect may wrap this unary method for an already authenticated caller;
   // it must validate and install labels and authorize the target before effects.
   //
@@ -84,7 +86,7 @@ service ConnectionService {
 
 // InitConnectRequest supplies client information and exactly one public unary
 // invocation. It is not a batch or a transport envelope. Payloads can contain
-// verification codes, personal data, or enrollment secrets; never log raw payloads.
+// verification codes, bot tokens, personal data, or enrollment secrets; never log raw payloads.
 message InitConnectRequest {
   // Required client information. All five core device/app labels must be valid
   // and nonblank; omitted optional labels mean unknown, not "preserve previous".

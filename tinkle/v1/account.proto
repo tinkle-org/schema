@@ -18,14 +18,19 @@ option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
 // AccountService provides authenticated user account operations.
 //
 // All methods require an active device-key-authenticated session with user context.
-// User ID is derived from the session, not passed in requests.
+// All methods except Logout are human-only. User ID and principal class come
+// from the authenticated session, not the request or descriptive client labels.
+// Never send operating-system or web push to a bot recipient, even if a stale
+// binding exists. Check recipient class at intake and dispatch. Bot messages
+// may still trigger push for human recipients under their notification policy.
 service AccountService {
-  // RegisterPush registers a device for push notifications.
+  // RegisterPush registers a human device for operating-system or web push.
+  // Reject bot callers before changing a binding, including wrapped calls.
   // Returns the registered device on success.
   // Returns INVALID_ARGUMENT if token or lang_code is invalid.
   rpc RegisterPush(RegisterPushRequest) returns (RegisterPushResponse);
 
-  // UnregisterPush removes a device from push notifications.
+  // UnregisterPush removes a human device from push notifications. Bots cannot call it.
   // Returns NOT_FOUND if device does not exist.
   rpc UnregisterPush(UnregisterPushRequest) returns (UnregisterPushResponse);
 
@@ -81,6 +86,8 @@ service AccountService {
 
   // Logout invalidates the current session and cancels its staged replacements.
   // The session UUID and exact key binding come from trusted connection context.
+  // A human or bot can log out only its own current session. Bot logout does
+  // not revoke the bot token, another bot session, or a human owner's session.
   rpc Logout(LogoutRequest) returns (LogoutResponse);
 
   // RevokeSession invalidates a specific session by its ID.

@@ -20,18 +20,14 @@ option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
 // Update is one recipient-visible change, observation or refresh instruction.
 // Its identity and ordering are domain-specific. An unknown case cannot settle
 // a pending command, restore access, or advance any recovery checkpoint.
-// The retired tinkle.v1.Update used the same fully qualified name but is wire
-// incompatible. Use this type only on explicitly selected modern application
-// bindings; never try to distinguish the two types by decoding bytes.
 //
-// In a response, an empty updates list is indistinguishable from omission:
-// handle any original result fields as before. For a nonempty list, apply each
-// known update once, without repeating the same effect from a legacy field or
-// a live notification. Always consume method-specific results and read related
-// users and chats from the response's existing fields. In binary Protobuf, an
-// unknown or stale entry does not invalidate its siblings; reconcile unknown
-// cases via reads. Strict ProtoJSON decoders may reject unknown fields before
-// update processing; use a compatible schema or ignore unknown fields.
+// In a command reply, an empty updates list is indistinguishable from omission:
+// process the method result without expecting any changes. For a nonempty list,
+// apply each known update once and merge overlaps with the result or live
+// notifications. Always consume method-specific results and related entities.
+// In binary Protobuf, an unknown or stale entry does not invalidate its siblings;
+// reconcile unknown cases via reads. Strict ProtoJSON decoders may reject unknown
+// fields before update processing.
 message Update {
   // change describes the affected data, independently of what caused it.
   oneof change {
@@ -87,32 +83,31 @@ message Update {
     BotChanged bot_changed = 50 [json_name = "bot_changed"];
     BotPermissionsChanged bot_permissions_changed = 51 [json_name = "bot_permissions_changed"];
     TypingChanged typing_changed = 52 [json_name = "typing_changed"];
-    ConnectivityChanged connectivity_changed = 53 [json_name = "connectivity_changed"];
-    RoomOnlineCountChanged room_online_count_changed = 54 [json_name = "room_online_count_changed"];
-    ConfigurationChanged configuration_changed = 55 [json_name = "configuration_changed"];
-    WorkforceUserInfoChanged workforce_user_info_changed = 56 [json_name = "workforce_user_info_changed"];
-    ReconciliationRequired reconciliation_required = 57 [json_name = "reconciliation_required"];
-    CallChanged call_changed = 58 [json_name = "call_changed"];
-    CallSignalsAvailable call_signals_available = 59 [json_name = "call_signals_available"];
-    CallConnectionRefreshRequired call_connection_refresh_required = 60 [json_name = "call_connection_refresh_required"];
-    GroupCallChanged group_call_changed = 61 [json_name = "group_call_changed"];
-    GroupCallParticipantsChanged group_call_participants_changed = 62 [json_name = "group_call_participants_changed"];
-    GroupCallInvitationChanged group_call_invitation_changed = 63 [json_name = "group_call_invitation_changed"];
-    GroupCallStartReminderChanged group_call_start_reminder_changed = 64 [json_name = "group_call_start_reminder_changed"];
-    CallPresentationChanged call_presentation_changed = 65 [json_name = "call_presentation_changed"];
-    CallHistoryChanged call_history_changed = 66 [json_name = "call_history_changed"];
-    GroupCallAccessChanged group_call_access_changed = 67 [json_name = "group_call_access_changed"];
-    DailyChanged daily_changed = 68 [json_name = "daily_changed"];
-    DailyRemoved daily_removed = 69 [json_name = "daily_removed"];
-    DailyAvailabilityChanged daily_availability_changed = 70 [json_name = "daily_availability_changed"];
-    DailySeenChanged daily_seen_changed = 71 [json_name = "daily_seen_changed"];
-    PostChanged post_changed = 72 [json_name = "post_changed"];
-    PostRemoved post_removed = 73 [json_name = "post_removed"];
-    PostLikesChanged post_likes_changed = 74 [json_name = "post_likes_changed"];
-    PaymentChanged payment_changed = 75 [json_name = "payment_changed"];
-    RefundChanged refund_changed = 76 [json_name = "refund_changed"];
-    MyEntitlementsChanged my_entitlements_changed = 77 [json_name = "my_entitlements_changed"];
-    MyBoostsChanged my_boosts_changed = 78 [json_name = "my_boosts_changed"];
-    BoostStatusChanged boost_status_changed = 79 [json_name = "boost_status_changed"];
+    RoomOnlineCountChanged room_online_count_changed = 53 [json_name = "room_online_count_changed"];
+    ConfigurationChanged configuration_changed = 54 [json_name = "configuration_changed"];
+    WorkforceUserInfoChanged workforce_user_info_changed = 55 [json_name = "workforce_user_info_changed"];
+    ReconciliationRequired reconciliation_required = 56 [json_name = "reconciliation_required"];
+    CallChanged call_changed = 57 [json_name = "call_changed"];
+    CallSignalsAvailable call_signals_available = 58 [json_name = "call_signals_available"];
+    CallConnectionRefreshRequired call_connection_refresh_required = 59 [json_name = "call_connection_refresh_required"];
+    GroupCallChanged group_call_changed = 60 [json_name = "group_call_changed"];
+    GroupCallParticipantsChanged group_call_participants_changed = 61 [json_name = "group_call_participants_changed"];
+    GroupCallInvitationChanged group_call_invitation_changed = 62 [json_name = "group_call_invitation_changed"];
+    GroupCallStartReminderChanged group_call_start_reminder_changed = 63 [json_name = "group_call_start_reminder_changed"];
+    CallPresentationChanged call_presentation_changed = 64 [json_name = "call_presentation_changed"];
+    CallHistoryChanged call_history_changed = 65 [json_name = "call_history_changed"];
+    GroupCallAccessChanged group_call_access_changed = 66 [json_name = "group_call_access_changed"];
+    DailyChanged daily_changed = 67 [json_name = "daily_changed"];
+    DailyRemoved daily_removed = 68 [json_name = "daily_removed"];
+    DailyAvailabilityChanged daily_availability_changed = 69 [json_name = "daily_availability_changed"];
+    DailySeenChanged daily_seen_changed = 70 [json_name = "daily_seen_changed"];
+    PostChanged post_changed = 71 [json_name = "post_changed"];
+    PostRemoved post_removed = 72 [json_name = "post_removed"];
+    PostLikesChanged post_likes_changed = 73 [json_name = "post_likes_changed"];
+    PaymentChanged payment_changed = 74 [json_name = "payment_changed"];
+    RefundChanged refund_changed = 75 [json_name = "refund_changed"];
+    MyEntitlementsChanged my_entitlements_changed = 76 [json_name = "my_entitlements_changed"];
+    MyBoostsChanged my_boosts_changed = 77 [json_name = "my_boosts_changed"];
+    BoostStatusChanged boost_status_changed = 78 [json_name = "boost_status_changed"];
   }
 }

@@ -28,14 +28,6 @@ descriptor set, including source comments, deprecations, oneofs and field
 presence, on every site build. Edit `.proto` doc comments to change the
 reference and `website/content/` for schema overview pages.
 
-The pre-release tag reset was wire-breaking: all nonempty
-messages use consecutive declaration-order field numbers from 1, including
-oneof members; nested messages restart their own sequence. Reserved numbers,
-reserved names and retired-slot placeholders are removed. Empty messages remain
-empty, and enums keep `UNSPECIFIED = 0`. Consumers must regenerate against the
-same schema and explicitly migrate or reset old encoded payloads/caches; this
-is not a compatibility layer or evidence of runtime deployment.
-
 ## Schema scope
 
 The package defines authentication, accounts, users, contacts, messaging,
@@ -73,19 +65,28 @@ are not implemented here; the schema does not establish runtime availability.
 defines `FilesService` — resumable upload sessions, authoritative status,
 atomic completion, and byte-range downloads — with the shared media
 vocabulary in `media.proto`; see [File Transfers](/schema/file-transfers).
-[`updates.proto`](https://github.com/tinkle-org/schema/blob/main/tinkle/v1/updates.proto)
-defines `UpdatesService`. Its only method, `ObserveConnectivity`, streams
-ephemeral, privacy-filtered per-user presence. The former `ReadUpdates` and
-`FollowUpdates` methods remain retired.
+
+[`users.proto`](https://github.com/tinkle-org/schema/blob/main/tinkle/v1/users.proto)
+exposes viewer-filtered per-user presence only in `UsersService.GetUsers` and
+`UsersService.GetUserComplete` snapshots. There is no public live per-user
+presence. See [Applying updates](/schema/applying-updates#apply-user-presence-snapshots)
+for how to handle a missing snapshot.
 
 `update.proto` defines `Update` for visible changes, private command outcomes,
 and refresh hints. A live delivery can carry one `Update` under the explicitly
-selected current contract; command replies can return several directly in
-`updates`. See [Applying updates](/schema/applying-updates) for how to merge
-them. The catalog adds no method to `UpdatesService` and promises no live delivery.
+selected application binding; command replies can return several directly in
+`updates`. `updates.proto` defines `UpdatesService.GetUpdateState` and
+`UpdatesService.ListUpdates` for [bounded catch-up on durable updates](/schema/applying-updates#catch-up-on-durable-updates).
+Each installation tracks its own progress for the authorized recipient. Catch-up
+does not replace authoritative domain reads or private keyed command recovery.
 
-`messages.proto` carries reconciliation primitives for clients without a
-durable feed: `GetMessages` batch-fetches messages by ID, `Message.accept_seq`
+[Direct-message recovery](/schema/direct-bots-and-updates) reuses `Update` for
+incoming text DMs under a separate negotiated binding. Its checkpoints and bot-work
+confirmations are independent of `UpdatesService`. The schema defines the public
+RPCs; it does not establish runtime availability or binding support.
+
+`messages.proto` carries reconciliation primitives independent of both recovery paths:
+`GetMessages` batch-fetches messages by ID, `Message.accept_seq`
 orders and dedups per conversation, `ListMessageChanges` lists authorized retained
 body/metadata changes and removals after a mutation acceptance position, and
 `GetHistoryResponse.more_available` provides server-confirmed pagination.
@@ -216,8 +217,7 @@ website/          docs content sources + generators (rendered by the main websit
 
 ## Status
 
-The contract is **pre-release**. `buf.yaml` disables builtin breaking checks for
-`tinkle.v1` restructuring; the intended stable policy is `breaking: FILE`, to be
-re-enabled at the first stable release. Until then, structural churn and no
-external compatibility commitment are expected. The generated reference follows
-`main` and may be ahead of the latest published SDKs.
+The contract is **pre-release**. Pin clients and server to bindings generated
+from the same BSR schema commit. Decode stored Protobuf data only with the schema
+that encoded it. The generated reference follows `main` and may be ahead of the
+latest published SDKs.

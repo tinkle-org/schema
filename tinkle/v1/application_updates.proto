@@ -15,20 +15,6 @@ message WorkforceUserInfoChanged {
 // duplicate hint never supplies configuration values or overrides a fresh read.
 message ConfigurationChanged {}
 
-// ConnectivityChanged is an ephemeral privacy-filtered observation.
-// It reveals no devices, connection identifiers, last-seen times, or policy reasons.
-message ConnectivityChanged {
-  // user_id is the requested positive user identifier.
-  int64 user_id = 1 [json_name = "user_id"];
-  // online is true only when known and an authorized live connection exists.
-  bool online = 2;
-  // known is false for hidden or unknown state. This retracts previous knowledge;
-  // online must then be false and revision zero. Unknown never proves offline.
-  bool known = 3;
-  // revision is scoped to the connectivity backend generation, not a replay cursor.
-  uint64 revision = 4;
-}
-
 // ReconciliationRequired requests current authorized reads for the receiving
 // account. Coalesce repeats, fence by principal and bound each recovery run.
 // Does not establish loss of a specific object or authorize cursor advancement.

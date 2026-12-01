@@ -11,6 +11,8 @@ import "tinkle/v1/message_types.proto";
 option go_package = "github.com/tinklehq/tinkle-proto/tinkle/v1;tinklev1";
 
 // Accepted history visible to this recipient, never a pending send or job.
+// Humans and bots use the same case for authorized incoming text DMs, including
+// recovery through DirectMessageRecoveryEntry. A body alone is not a checkpoint.
 message MessageAdded {
   Message message = 1;
 }

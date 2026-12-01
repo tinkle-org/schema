@@ -1,18 +1,20 @@
 ---
 title: Device Enrollment
-description: Phone verification, recoverable device-key delivery, durable storage acknowledgement, activation, and device-session management.
+description: Human phone sign-in and direct bot sign-in, recoverable key delivery, activation, and session management.
 ---
 
 # Device Enrollment
 
-[`AuthService`](/schema/reference/services/auth) verifies phone ownership and
-enrolls one authorization key for each device session. The server generates a
-32-byte key and an 8-byte opaque handle. It first stages the key, delivers it
-through confidential pinned Bootstrap, and waits for the client's secure-storage
-acknowledgement. The server authenticates activation with the original operation
-and its pre-retained 32-byte provisioning capability, matching the exact staged
-candidate. **STAGED keys MUST NOT pass Returning admission.** Account access
-begins only on a fresh Returning connection after activation.
+[`AuthService`](/schema/reference/services/auth) verifies human phone ownership or
+an existing bot's token and enrolls one authorization key for the resolved
+principal's session. The server stages a 32-byte key with an 8-byte opaque
+handle, delivers it through confidential pinned Bootstrap, and waits for the
+client's secure-storage acknowledgement.
+
+The server authenticates activation with the original operation and its
+pre-retained 32-byte provisioning capability, matching the exact staged candidate.
+**STAGED keys MUST NOT pass Returning admission.** Account access begins only on
+a fresh Returning connection after activation.
 
 The messages are transport independent. The runtime binding specifies pinned
 Bootstrap provisioning and ACTIVE-key Returning authentication without adding
@@ -60,10 +62,47 @@ Successful `SendCode` means the server durably accepted delivery work. It does
 not mean the handset has already received the SMS. Verification-provider
 credentials and delivery-worker protocols are not public API fields.
 
+## Sign in as a bot
+
+[`AuthService.SignInBot`](/schema/reference/methods/auth/sign-in-bot), defined in
+`tinkle/v1/auth.proto`, stages a key for an existing bot. It does not create a bot,
+use SMS, or sign in as the human owner. This flow uses the shared `tinkle.v1` API
+without calling the external Bot API. See [Direct bots and updates](/schema/direct-bots-and-updates)
+for what the runtime can do after sign-in.
+
+| Message | Field | Type | Tag | Required | Description |
+| --- | --- | --- | --- | --- | --- |
+| `SignInBotRequest` | `bot_token` | `string` | 1 | Yes | Current opaque credential issued for the bot; send it unchanged |
+| `SignInBotRequest` | `operation_id` | `string` | 2 | Yes | Random UUID for this enrollment operation |
+| `SignInBotRequest` | `resume_secret` | `bytes` | 3 | Yes | Exactly 32 cryptographically random bytes for recovery and activation |
+| `SignInBotResponse` | `bot` | `User` | 1 | Yes | Bot projection; its ID matches `enrollment.user_id`, not the owner's ID |
+| `SignInBotResponse` | `enrollment` | `DeviceEnrollment` | 2 | Yes | Staged credential; no bearer token is issued |
+
+1. Durably retain the operation UUID and `resume_secret` in secure storage
+   before the first attempt. Send `SignInBot` only over **confidential pinned
+   Bootstrap** with the required labels from
+   [`ConnectionService.InitConnect`](/schema/connection-initialization#bot-sign-in).
+2. Atomically persist the full returned `DeviceEnrollment` in secure storage.
+   Then use the same `ActivateEnrollment` procedure as for phone sign-in: send
+   the original operation UUID, `resume_secret`, and exact delivered session and
+   key tuple over pinned Bootstrap. Activation returns status without key material.
+3. Open a **fresh Returning connection** proving possession of the ACTIVE key,
+   then initialize client information. Neither sign-in nor activation changes
+   the Bootstrap principal. Do not use the bot token for Returning or ordinary RPCs.
+
+The server binds the key to the bot's trusted principal ID and class. The
+returned `User` and its bot flag are descriptive, and neither `ClientInfo`, a
+request selector, nor `DEVICE_KEY_SCOPE_ACCOUNT` establishes principal class.
+Unknown, invalid, revoked, and superseded tokens return `UNAUTHENTICATED` with
+no identity disclosure. An unavailable credential authority returns
+`UNAVAILABLE`; that error proves neither rollback nor retirement. Never log or
+trace the request, response, or wrapped payloads, or put credentials in updates.
+
 ## Delivery fields
 
-`SignInResponse.enrollment`, `ResumeEnrollmentResponse.enrollment`, and
-`RotateEnrollmentResponse.enrollment` are `DeviceEnrollment` messages:
+`SignInResponse.enrollment`, `SignInBotResponse.enrollment`,
+`ResumeEnrollmentResponse.enrollment`, and `RotateEnrollmentResponse.enrollment`
+are `DeviceEnrollment` messages:
 
 | Tag | Field | Meaning |
 | --- | --- | --- |
@@ -89,7 +128,7 @@ keys. Key redelivery requires an authorized `ResumeEnrollment` within the
 operation's recovery window.
 
 `ActivateEnrollmentRequest.resume_secret` is field **6**, containing the same
-exactly 32 random bytes retained before `SignIn` or rotation. Its other fields
+32 random bytes retained before `SignIn`, `SignInBot`, or rotation. Its other fields
 are the operation UUID (1), session UUID (2), handle bytes (3), enrollment epoch
 (4), and scope (5). There is no authenticated user ID in this acknowledgement.
 
@@ -97,14 +136,14 @@ are the operation UUID (1), session UUID (2), handle bytes (3), enrollment epoch
 
 | Situation | Next action |
 | --- | --- |
-| `SignIn` or rotation response is lost | Call `ResumeEnrollment` with the retained operation UUID and recovery secret |
+| `SignIn`, `SignInBot`, or rotation response is lost | Call `ResumeEnrollment` with the retained operation UUID and recovery secret |
 | The operation is still being processed | Retry recovery after the retryable result; retain the same operation |
 | No operation was accepted | Retry the identical initial request with the retained operation and secret |
 | The process restarts before durable key storage | Recover the same key, persist it, then activate |
 | Activation response is lost | Repeat the exact operation, capability, and tuple over pinned Bootstrap, or resume to recover its authoritative state |
 | Recovery reports `ACTIVE` | Retain the returned record and establish a fresh Returning connection |
 | Operation parameters changed under the same UUID | Treat as a conflict; never overwrite a retained operation with different inputs |
-| `SignIn` is repeated after activation | It returns `FAILED_PRECONDITION` without key material; use authorized recovery if needed |
+| An otherwise authorized `SignIn` or `SignInBot` is repeated after activation | It returns `FAILED_PRECONDITION` without key material; use authorized recovery if needed |
 | Key or recovery window expired, key was replaced or revoked, or account generation changed | Recovery returns no key; follow a new authorized sign-in flow |
 
 Keep the recovery material until the client has durably recorded successful
@@ -114,41 +153,96 @@ key. The secret is therefore key-equivalent and must be protected as securely as
 that key. It authorizes recovery and Bootstrap activation of that one operation,
 but cannot itself authenticate a Returning connection or ordinary account request.
 Keep it out of logs, analytics, crash reports, and application-level payload
-tracing, along with SMS codes and authorization keys.
+tracing, along with SMS codes, bot tokens, and authorization keys.
+
+For `SignInBot`, an identical, still-authorized retry while STAGED uses the
+same token, operation UUID, and `resume_secret` and returns the same enrollment.
+Changing those inputs under the same UUID is a conflict. If the operation is
+still in progress, retry recovery rather than starting another enrollment.
+Call `ResumeEnrollment` over confidential pinned Bootstrap without resending the
+token. It can redeliver only the original key, within the recovery window and
+while the original bot authorization generation is still current.
 
 ## Rotate a device key
 
-On an authenticated connection, retain a **fresh** operation UUID and recovery
-secret, then call `RotateEnrollment`. The server stages one replacement for the
-same device-session UUID with a new random key and handle and a larger enrollment
-epoch. The existing tuple continues working until activation. Overlapping
-rotations conflict; identical retries return the same candidate.
+On an ACTIVE authenticated human or bot connection, retain a **fresh** operation
+UUID and recovery secret, then call `RotateEnrollment`. The server stages one
+replacement for the same session UUID with a new random key and handle and a
+larger enrollment epoch. The existing tuple continues working until activation.
+Overlapping rotations conflict; identical retries return the same candidate. A
+bot key rotation keeps the same bot principal and token authorization generation.
 
 Persist the candidate securely, then activate it over pinned Bootstrap with the
 same operation, provisioning capability, and exact candidate as above. Activation
 atomically replaces the old tuple. Establish fresh Returning using the ACTIVE
-replacement; the old key can no longer authorize requests. Expiry or revocation cannot be
-undone by activating or resuming a candidate.
+replacement; the old key can no longer authorize requests. Expiry or revocation
+cannot be undone by activating or resuming a candidate.
+
+## Revocation and key retirement
+
+Revoking or replacing a bot token retires its prior authorization generation.
+This invalidates dependent ACTIVE sessions, pending enrollments, and staged
+replacements without revoking the human owner's sessions. The server enforces
+revocation at Returning admission, recovery, activation, and rotation, and
+before any effect or disclosure on an existing connection. An exact retry, a
+retained recovery capability, or an already-admitted connection cannot restore
+access under the retired generation.
+
+For human and bot keys, use
+[`AuthService.GetEnrollmentDisposition`](/schema/reference/methods/auth/get-enrollment-disposition)
+over a server-authenticated pre-authentication binding to check the exact
+retained `DeviceEnrollmentReference`. Only `RETIRED` in a successful, correlated
+response that echoes the still-current reference under the expected server
+trust is evidence for deleting that binding locally. It requires committed
+terminal evidence for the exact known binding or a fresh authoritative account
+epoch greater than the original. `UNKNOWN`, RPC errors, and an elapsed recovery
+window are not retirement evidence. This lookup grants no access, returns no
+key, and does not confirm that a particular logout succeeded.
 
 ## Manage device sessions
 
-`AccountService.GetSessions` lists active devices using `Session.id`, a neutral
-UUID suitable for display and revocation. Staged enrollments are not active
-devices. Device labels describe the client; they are not identity or attestation.
+For humans, `AccountService.GetSessions` lists active devices using `Session.id`,
+a neutral UUID suitable for display and revocation. Staged enrollments are not
+active devices. Device labels describe the client; they are not identity or
+attestation.
 
 - `RevokeSession` revokes another device of the current account and its staged
   replacements. Use `Logout` for the current device.
 - `RevokeSessions` revokes other devices while preserving the current session.
-- `Logout` invalidates the current device and every associated candidate.
+- [`AccountService.Logout`](/schema/reference/methods/account/logout) invalidates
+  the caller's current human or bot session and every associated staged
+  replacement. Bot logout does not revoke the bot token, other bot sessions, or
+  the human owner's sessions. All other methods in `AccountService` are human-only.
 
 Account-wide key revocation also invalidates pending enrollments and recovery
 paths. The server derives identity from the authenticated session and exact key
 binding at each effect boundary. A client-supplied account ID or a previously
 successful admission lookup cannot authorize a request.
 
+### Manage bot runtime sessions
+
+Only an ACTIVE authenticated human owner can call `BotsService.GetBotSessions`
+and `BotsService.RevokeBotSession` for their bot. `GetBotSessions` returns a
+complete snapshot of active runtime sessions, separate from human device
+sessions. It omits staged-only, revoked, and expired sessions.
+
+Pass the bot's ID and a returned neutral session UUID to `RevokeBotSession`.
+Committed revocation cancels staged replacements and blocks further effects
+from that session, including on already-admitted connections. The server
+rechecks current human ownership on every call, including exact retries. An
+authorized retry confirms revocation only while its record is retained; use
+`GetBotSessions` for current state. Revoking one session does not revoke the
+token or other sessions, or allow the owner to act as the bot.
+
+Bot runtime sessions do not enter human login review or require
+`AccountService.ConfirmSession`. Bots cannot register or unregister OS or web
+push. Recheck that the recipient is human at push intake and dispatch; a stale
+binding does not make a bot eligible. A human recipient can still receive push
+for a bot's message under the human recipient's policy.
+
 ### Review a new login
 
-Login recognition is separate from key activation. Already-active sessions retain
+Human login recognition is separate from key activation. Already-active sessions retain
 account access, including those with `Session.unconfirmed = true`; confirmation
 does not activate a key or extend its lifetime. In `tinkle/v1/account.proto`,
 `Session.unconfirmed` stays pending until another active, confirmed session of
